@@ -1,7 +1,6 @@
 const express = require("express");
 const cors = require("cors");
 const env = require("./config/env");
-const { connectDB } = require("./config/db");
 const modulesRouter = require("./modules");
 const { notFoundHandler, errorHandler } = require("./middlewares/error.middleware");
 const { sendSuccess } = require("./utils/apiResponse");
@@ -31,19 +30,4 @@ app.use("/api/v1", modulesRouter);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-async function startServer() {
-  await connectDB();
-
-  app.listen(env.port, () => {
-    console.log(`Apna Blinkit server running on http://localhost:${env.port} (${env.nodeEnv})`);
-  });
-}
-
-if (require.main === module) {
-  startServer().catch((err) => {
-    console.error("Failed to start server:", err);
-    process.exit(1);
-  });
-}
-
-module.exports = { app, startServer };
+module.exports = app;
