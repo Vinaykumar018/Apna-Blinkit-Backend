@@ -1,4 +1,5 @@
 const { query } = require("../../config/db");
+const { isUuid } = require("../../utils/validation");
 
 async function findUserByPhone(phone) {
   const result = await query("SELECT * FROM users WHERE phone = $1 LIMIT 1", [phone]);
@@ -18,6 +19,8 @@ async function findUserByIdentifier({ email, phone }) {
 }
 
 async function findUserById(id) {
+  // Tokens issued before the UUID migration carry numeric ids: no such user.
+  if (!isUuid(id)) return null;
   const result = await query("SELECT * FROM users WHERE id = $1 LIMIT 1", [id]);
   return result.rows[0] || null;
 }

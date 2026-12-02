@@ -1,44 +1,19 @@
+/**
+ * Development/initial seed data. Tables come from migrations (npm run migrate);
+ * this only inserts starting rows and is safe to run more than once.
+ */
 const bcrypt = require("bcryptjs");
 const env = require("../config/env");
 const { query, getPool } = require("../config/db");
+const { assertSchemaUpToDate } = require("../database/migrate");
 const { DEFAULT_CATEGORIES } = require("../modules/category/category.modal");
-const { SERVICEABLE_TOWNS } = require("../modules/vendor/vendor.modal");
 
-async function ensureBaseTables() {
-  await query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id SERIAL PRIMARY KEY,
-      name VARCHAR(120) NOT NULL,
-      email VARCHAR(180) UNIQUE,
-      phone VARCHAR(20) NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
-      role VARCHAR(30) NOT NULL CHECK (role IN ('customer', 'vendor', 'delivery_partner', 'super_admin')),
-      is_active BOOLEAN NOT NULL DEFAULT TRUE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
-
-  await query(`
-    CREATE TABLE IF NOT EXISTS categories (
-      id SERIAL PRIMARY KEY,
-      name VARCHAR(100) NOT NULL UNIQUE,
-      slug VARCHAR(120) NOT NULL UNIQUE,
-      is_active BOOLEAN NOT NULL DEFAULT TRUE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
-
-  await query(`
-    CREATE TABLE IF NOT EXISTS serviceable_areas (
-      id SERIAL PRIMARY KEY,
-      town VARCHAR(100) NOT NULL UNIQUE,
-      state VARCHAR(100) NOT NULL DEFAULT 'Uttar Pradesh',
-      is_active BOOLEAN NOT NULL DEFAULT TRUE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
-}
+// Starting towns. They are created inactive: the Super Admin switches a town on
+// once its zones, stores and riders are ready (docs D-001, D-004).
+const SEED_SERVICE_AREAS = [
+  { name: "Bilhaur", state: "Uttar Pradesh" },
+  { name: "Kannauj", state: "Uttar Pradesh" },
+];
 
 function toSlug(name) {
   return name.toLowerCase().trim().replace(/\s+/g, "-");
@@ -51,9 +26,9 @@ async function seedSuperAdmin() {
   const result = await query(
     `
       INSERT INTO users (name, email, phone, password_hash, role, is_active)
-      VALUES ($1, $2, $3, $4, 'super_admin', TRUE)
+      VALUES ($1, LOWER($2), $3, $4, 'super_admin', TRUE)
       ON CONFLICT DO NOTHING
-      RETURNING id, name, email, phone, role;
+      RETURNING id;
     `,
     [name, email, phone, passwordHash]
   );
@@ -63,32 +38,30 @@ async function seedSuperAdmin() {
 
 async function seedCategories() {
   let inserted = 0;
-  for (const name of DEFAULT_CATEGORIES) {
+  for (const [index, name] of DEFAULT_CATEGORIES.entries()) {
     const res = await query(
       `
-        INSERT INTO categories (name, slug, is_active)
-        VALUES ($1, $2, TRUE)
-        ON CONFLICT (slug) DO NOTHING
-        RETURNING id;
+        INSERT INTO categories (name, slug, sort_order, is_active)
+        VALUES ($1, $2, $3, TRUE)
+        ON CONFLICT (slug) DO NOTHING;
       `,
-      [name, toSlug(name)]
+      [name, toSlug(name), index + 1]
     );
     inserted += res.rowCount;
   }
   return inserted;
 }
 
-async function seedServiceableAreas() {
+async function seedServiceAreas() {
   let inserted = 0;
-  for (const town of SERVICEABLE_TOWNS) {
+  for (const area of SEED_SERVICE_AREAS) {
     const res = await query(
       `
-        INSERT INTO serviceable_areas (town, state, is_active)
-        VALUES ($1, 'Uttar Pradesh', TRUE)
-        ON CONFLICT (town) DO NOTHING
-        RETURNING id;
+        INSERT INTO service_areas (name, slug, state, is_active)
+        VALUES ($1, $2, $3, FALSE)
+        ON CONFLICT (slug) DO NOTHING;
       `,
-      [town]
+      [area.name, toSlug(area.name), area.state]
     );
     inserted += res.rowCount;
   }
@@ -97,15 +70,15 @@ async function seedServiceableAreas() {
 
 async function runSeeders() {
   env.assertValidEnv({ forSeeder: true });
-  await ensureBaseTables();
+  await assertSchemaUpToDate();
   const admin = await seedSuperAdmin();
   const categoriesAdded = await seedCategories();
-  const areasAdded = await seedServiceableAreas();
+  const serviceAreasAdded = await seedServiceAreas();
 
   const summary = {
     superAdminSeeded: Boolean(admin),
     categoriesAdded,
-    areasAdded,
+    serviceAreasAdded,
   };
   console.log("Seed completed:", summary);
   return summary;
@@ -114,7 +87,7 @@ async function runSeeders() {
 if (require.main === module) {
   runSeeders()
     .catch((err) => {
-      console.error("Seeder failed:", err);
+      console.error("Seeder failed:", err.message);
       process.exitCode = 1;
     })
     .finally(async () => {
@@ -122,4 +95,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { runSeeders, ensureBaseTables };
+module.exports = { runSeeders };

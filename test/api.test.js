@@ -38,6 +38,7 @@ const rider = tokenFor(3);
 let created = [];
 let lastOrderFilters = null;
 
+const realFindUserById = authRepository.findUserById;
 authRepository.findUserById = async (id) => users[id] || null;
 authRepository.findUserByIdentifier = async ({ email }) =>
   Object.values(users).find((u) => u.email === email) || null;
@@ -300,6 +301,39 @@ test("repeated sign-in attempts are rate limited", async () => {
   }
   assert.equal(last.status, 429);
   assert.equal(last.body.error.code, "TOO_MANY_REQUESTS");
+});
+
+// ---------------------------------------------------------------- database
+
+test("a duplicate record returns 409, not 500", async () => {
+  const original = categoryRepository.createCategory;
+  categoryRepository.createCategory = async () => {
+    throw Object.assign(new Error('duplicate key value violates "categories_slug_key"'), { code: "23505" });
+  };
+  try {
+    const { status, body } = await call("POST", "/api/v1/categories", {
+      token: admin,
+      body: { name: "Dairy" },
+    });
+    assert.equal(status, 409);
+    assert.doesNotMatch(body.message, /categories_slug_key/);
+  } finally {
+    categoryRepository.createCategory = original;
+  }
+});
+
+test("ids that are not UUIDs never reach the database", async () => {
+  // Tokens from before the UUID migration carry numeric ids.
+  assert.equal(await realFindUserById(1), null);
+  assert.equal(await realFindUserById("1 OR 1=1"), null);
+});
+
+test("migration files are numbered and in order", () => {
+  const { readMigrationFiles } = require("../src/database/migrate");
+  const names = readMigrationFiles().map((f) => f.name);
+  assert.ok(names.length > 0);
+  assert.deepEqual([...names].sort(), names);
+  assert.equal(new Set(names.map((n) => n.slice(0, 3))).size, names.length, "two migrations share a number");
 });
 
 // ---------------------------------------------------------------- configuration

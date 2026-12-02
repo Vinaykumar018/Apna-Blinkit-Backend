@@ -55,6 +55,14 @@ function errorHandler(err, req, res, next) {
     return sendError(res, 413, "The request body is too large.");
   }
 
+  // PostgreSQL constraint errors caused by the request, not by a bug.
+  if (err && err.code === "23505") {
+    return sendError(res, 409, "A record with these details already exists.");
+  }
+  if (err && err.code === "23503") {
+    return sendError(res, 409, "This record is linked to something that does not exist or is still in use.");
+  }
+
   console.error("Unhandled error:", req.method, req.path, err);
   return sendError(res, 500, "Something went wrong. Please try again.", {
     stack: env.nodeEnv === "development" ? err && err.stack : undefined,
