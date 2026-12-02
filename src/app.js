@@ -9,8 +9,9 @@ const { query } = require("./config/db");
 const app = express();
 
 app.use(cors({ origin: env.corsOrigin }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.disable("x-powered-by");
+app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 
 app.get("/", (req, res) => {
   return sendSuccess(res, {

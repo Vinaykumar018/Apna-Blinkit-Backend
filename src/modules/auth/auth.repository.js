@@ -1,4 +1,5 @@
 const { query } = require("../../config/db");
+const { isUuid } = require("../../utils/validation");
 
 async function findUserByPhone(phone) {
   const result = await query("SELECT * FROM users WHERE phone = $1 LIMIT 1", [phone]);
@@ -18,18 +19,27 @@ async function findUserByIdentifier({ email, phone }) {
 }
 
 async function findUserById(id) {
+  // Tokens issued before the UUID migration carry numeric ids: no such user.
+  if (!isUuid(id)) return null;
   const result = await query("SELECT * FROM users WHERE id = $1 LIMIT 1", [id]);
   return result.rows[0] || null;
 }
 
-async function createUser({ name, email = null, phone, passwordHash, role }) {
+async function createUser({ name, email = null, phone, passwordHash, role, isActive = true }) {
   const result = await query(
     `
       INSERT INTO users (name, email, phone, password_hash, role, is_active)
-      VALUES ($1, $2, $3, $4, $5, TRUE)
+      VALUES ($1, $2, $3, $4, $5, $6)
       RETURNING id, name, email, phone, role, is_active, created_at;
     `,
-    [name.trim(), email ? email.trim().toLowerCase() : null, phone.trim(), passwordHash, role]
+    [
+      name.trim(),
+      email ? email.trim().toLowerCase() : null,
+      phone.trim(),
+      passwordHash,
+      role,
+      isActive,
+    ]
   );
   return result.rows[0];
 }

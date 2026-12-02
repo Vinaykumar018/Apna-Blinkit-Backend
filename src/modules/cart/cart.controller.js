@@ -6,7 +6,7 @@ function health(req, res) {
 }
 
 async function get(req, res) {
-  const cart = await cartRepository.getCart(req.query.customerId || null);
+  const cart = await cartRepository.getCart(req.user.id);
   return sendSuccess(res, {
     message: "Cart endpoint initialized",
     data: cart,
@@ -14,7 +14,7 @@ async function get(req, res) {
 }
 
 async function addItem(req, res) {
-  const item = await cartRepository.addCartItem(req.body);
+  const item = await cartRepository.addCartItem({ ...req.body, customerId: req.user.id });
   return sendSuccess(res, {
     statusCode: 201,
     message: "Cart item add endpoint initialized",

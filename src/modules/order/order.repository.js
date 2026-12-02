@@ -8,8 +8,9 @@ async function listOrders(filters = {}) {
   };
 }
 
+// Placeholder: there is no orders table yet, so nothing is ever found.
 async function findOrderById(id) {
-  return { id };
+  return null;
 }
 
 async function createOrder(payload) {

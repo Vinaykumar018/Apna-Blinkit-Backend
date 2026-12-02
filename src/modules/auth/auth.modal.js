@@ -1,5 +1,7 @@
 const AUTH_ROLES = ["customer", "vendor", "delivery_partner", "super_admin"];
 const PUBLIC_REGISTER_ROLES = ["customer", "vendor", "delivery_partner"];
+// Accounts with these roles are created inactive and need Super Admin approval.
+const APPROVAL_REQUIRED_ROLES = ["vendor", "delivery_partner"];
 
 const AuthSchemaFields = {
   id: "number",
@@ -26,6 +28,7 @@ function sanitizeUser(user) {
 module.exports = {
   AUTH_ROLES,
   PUBLIC_REGISTER_ROLES,
+  APPROVAL_REQUIRED_ROLES,
   AuthSchemaFields,
   sanitizeUser,
 };

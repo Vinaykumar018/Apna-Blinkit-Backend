@@ -1,26 +1,33 @@
 const ApiError = require("../utils/ApiError");
 const { verifyToken } = require("../utils/jwt");
+const authRepository = require("../modules/auth/auth.repository");
 
 /**
- * Verify Bearer JWT and attach decoded user payload to req.user.
+ * Verify the Bearer JWT, then load the user from the database so that a
+ * deactivated account or a changed role takes effect immediately, instead of
+ * only when the token expires. Attaches { id, role, email, phone } to req.user.
  */
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const authHeader = req.headers.authorization || "";
-  if (!authHeader.startsWith("Bearer ")) {
-    return next(new ApiError(401, "Authorization token is required"));
-  }
-
-  const token = authHeader.slice(7).trim();
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   if (!token) {
     return next(new ApiError(401, "Authorization token is required"));
   }
 
+  let payload;
   try {
-    req.user = verifyToken(token);
-    return next();
+    payload = verifyToken(token);
   } catch (err) {
     return next(new ApiError(401, "Invalid or expired token"));
   }
+
+  const user = await authRepository.findUserById(payload.id);
+  if (!user || !user.is_active) {
+    return next(new ApiError(401, "Invalid or expired token"));
+  }
+
+  req.user = { id: user.id, role: user.role, email: user.email, phone: user.phone };
+  return next();
 }
 
 /**
@@ -35,4 +42,9 @@ function authorizeRoles(...allowedRoles) {
   };
 }
 
-module.exports = { authenticate, authorizeRoles };
+/** Shorthand: signed in and holding one of these roles. */
+function requireRoles(...allowedRoles) {
+  return [authenticate, authorizeRoles(...allowedRoles)];
+}
+
+module.exports = { authenticate, authorizeRoles, requireRoles };

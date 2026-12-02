@@ -4,12 +4,19 @@ const {
   validateAvailability,
   validateDeliveryStatus,
 } = require("./delivery.validation");
+const { requireRoles } = require("../../middlewares/auth.middleware");
 
 const router = express.Router();
+const rider = requireRoles("delivery_partner");
 
 router.get("/health", deliveryController.health);
-router.get("/assigned", deliveryController.getAssigned);
-router.patch("/availability", validateAvailability, deliveryController.updateAvailability);
-router.patch("/orders/:orderId/status", validateDeliveryStatus, deliveryController.updateOrderStatus);
+router.get("/assigned", rider, deliveryController.getAssigned);
+router.patch("/availability", rider, validateAvailability, deliveryController.updateAvailability);
+router.patch(
+  "/orders/:orderId/status",
+  rider,
+  validateDeliveryStatus,
+  deliveryController.updateOrderStatus
+);
 
 module.exports = router;

@@ -2,7 +2,7 @@ const bcrypt = require("bcryptjs");
 const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
 const { signToken } = require("../../utils/jwt");
-const { sanitizeUser } = require("./auth.modal");
+const { APPROVAL_REQUIRED_ROLES, sanitizeUser } = require("./auth.modal");
 const authRepository = require("./auth.repository");
 
 function buildAuthPayload(user) {
@@ -16,19 +16,20 @@ function buildAuthPayload(user) {
   return { user: safeUser, token };
 }
 
+// Compared against when no user matches, so a wrong email takes as long as a
+// wrong password and response times do not reveal which accounts exist.
+const DUMMY_HASH = bcrypt.hashSync("timing-equaliser-not-a-real-password", 10);
+
 async function authenticateCredentials({ email, phone, password, requiredRole = null }) {
   const user = await authRepository.findUserByIdentifier({ email, phone });
-  if (!user) {
+  const isPasswordValid = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
+  if (!user || !isPasswordValid) {
     throw new ApiError(401, "Invalid credentials");
   }
 
+  // Only someone who knows the password learns that the account is inactive.
   if (!user.is_active) {
-    throw new ApiError(403, "Account is inactive");
-  }
-
-  const isPasswordValid = await bcrypt.compare(password, user.password_hash);
-  if (!isPasswordValid) {
-    throw new ApiError(401, "Invalid credentials");
+    throw new ApiError(403, "Account is inactive or awaiting approval");
   }
 
   if (requiredRole && user.role !== requiredRole) {
@@ -58,13 +59,25 @@ async function register(req, res) {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
+  // Vendors and delivery partners must be verified and activated by the Super Admin
+  // before they can sign in (docs: partner onboarding and rider onboarding).
+  const needsApproval = APPROVAL_REQUIRED_ROLES.includes(role);
   const user = await authRepository.createUser({
     name,
     email,
     phone,
     passwordHash,
     role,
+    isActive: !needsApproval,
   });
+
+  if (needsApproval) {
+    return sendSuccess(res, {
+      statusCode: 201,
+      message: "Registration received. You can sign in after an admin approves your account.",
+      data: { user: sanitizeUser(user), token: null },
+    });
+  }
 
   return sendSuccess(res, {
     statusCode: 201,
