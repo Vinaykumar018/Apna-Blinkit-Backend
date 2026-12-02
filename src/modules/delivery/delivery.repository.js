@@ -8,12 +8,13 @@ async function listAssignedOrders(partnerId = null) {
   };
 }
 
-async function updateAvailability(isOnline) {
-  return { isOnline };
+async function updateAvailability(partnerId, isOnline) {
+  return { partnerId, isOnline };
 }
 
-async function updateDeliveryStatus(orderId, status) {
-  return { orderId, status };
+// TODO(delivery): only update orders assigned to this partner.
+async function updateDeliveryStatus(orderId, status, partnerId) {
+  return { orderId, status, partnerId };
 }
 
 module.exports = {

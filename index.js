@@ -3,6 +3,7 @@ const env = require("./src/config/env");
 const { connectDB } = require("./src/config/db");
 
 async function startServer() {
+  env.assertValidEnv();
   await connectDB();
 
   app.listen(env.port, () => {

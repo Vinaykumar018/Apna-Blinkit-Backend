@@ -5,11 +5,12 @@ const {
   validateDashboardQuery,
 } = require("./admin.validation");
 const { authenticate, authorizeRoles } = require("../../middlewares/auth.middleware");
+const { authLimiter } = require("../../middlewares/rateLimit.middleware");
 
 const router = express.Router();
 
 router.get("/health", adminController.health);
-router.post("/login", validateAdminLogin, adminController.login);
+router.post("/login", authLimiter, validateAdminLogin, adminController.login);
 router.get("/me", authenticate, authorizeRoles("super_admin"), adminController.me);
 router.get(
   "/dashboard",

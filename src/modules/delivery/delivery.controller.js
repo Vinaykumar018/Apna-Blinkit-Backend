@@ -6,7 +6,7 @@ function health(req, res) {
 }
 
 async function getAssigned(req, res) {
-  const result = await deliveryRepository.listAssignedOrders(req.query.partnerId || null);
+  const result = await deliveryRepository.listAssignedOrders(req.user.id);
   return sendSuccess(res, {
     message: "Assigned deliveries endpoint initialized",
     data: result,
@@ -14,7 +14,7 @@ async function getAssigned(req, res) {
 }
 
 async function updateAvailability(req, res) {
-  const result = await deliveryRepository.updateAvailability(req.body.isOnline);
+  const result = await deliveryRepository.updateAvailability(req.user.id, req.body.isOnline);
   return sendSuccess(res, {
     message: "Delivery availability updated",
     data: result,
@@ -24,7 +24,8 @@ async function updateAvailability(req, res) {
 async function updateOrderStatus(req, res) {
   const result = await deliveryRepository.updateDeliveryStatus(
     req.params.orderId,
-    req.body.status
+    req.body.status,
+    req.user.id
   );
   return sendSuccess(res, {
     message: "Delivery order status updated",

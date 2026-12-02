@@ -96,6 +96,7 @@ async function seedServiceableAreas() {
 }
 
 async function runSeeders() {
+  env.assertValidEnv({ forSeeder: true });
   await ensureBaseTables();
   const admin = await seedSuperAdmin();
   const categoriesAdded = await seedCategories();

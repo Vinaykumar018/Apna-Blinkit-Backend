@@ -1,34 +1,64 @@
 const env = require("../config/env");
+const ApiError = require("../utils/ApiError");
 
-/**
- * Catch unmatched routes and forward a 404 error.
- */
-function notFoundHandler(req, res, next) {
-  res.status(404).json({
+const CODES = {
+  400: "BAD_REQUEST",
+  401: "UNAUTHORIZED",
+  403: "FORBIDDEN",
+  404: "NOT_FOUND",
+  409: "CONFLICT",
+  413: "PAYLOAD_TOO_LARGE",
+  429: "TOO_MANY_REQUESTS",
+  500: "INTERNAL_ERROR",
+};
+
+function sendError(res, statusCode, message, { code, errors, stack } = {}) {
+  const body = {
     success: false,
-    message: `Route not found: ${req.method} ${req.originalUrl}`,
-  });
+    message,
+    data: null,
+    error: { code: code || CODES[statusCode] || "ERROR", message },
+  };
+  if (errors && errors.length > 0) {
+    body.errors = errors;
+    body.error.fields = errors;
+  }
+  if (stack) body.stack = stack;
+  return res.status(statusCode).json(body);
 }
 
 /**
- * Global Express error handling middleware.
+ * Catch unmatched routes.
  */
+function notFoundHandler(req, res) {
+  return sendError(res, 404, `Route not found: ${req.method} ${req.path}`);
+}
+
+/**
+ * Global error handler.
+ * - ApiError: expected; its message is shown to the client.
+ * - Malformed JSON / oversized body: 400 / 413.
+ * - Anything else (database errors, bugs): logged on the server, and the client
+ *   only gets a generic message so SQL, table names or stack traces never leak.
+ */
+// Express recognises error handlers by their four arguments.
+// eslint-disable-next-line no-unused-vars
 function errorHandler(err, req, res, next) {
-  const statusCode = err.statusCode || 500;
-  const response = {
-    success: false,
-    message: err.message || "Internal server error",
-  };
-
-  if (err.errors && err.errors.length > 0) {
-    response.errors = err.errors;
+  if (err instanceof ApiError) {
+    return sendError(res, err.statusCode, err.message, { code: err.code, errors: err.errors });
   }
 
-  if (env.nodeEnv === "development" && err.stack) {
-    response.stack = err.stack;
+  if (err && err.type === "entity.parse.failed") {
+    return sendError(res, 400, "The request body is not valid JSON.");
+  }
+  if (err && err.type === "entity.too.large") {
+    return sendError(res, 413, "The request body is too large.");
   }
 
-  res.status(statusCode).json(response);
+  console.error("Unhandled error:", req.method, req.path, err);
+  return sendError(res, 500, "Something went wrong. Please try again.", {
+    stack: env.nodeEnv === "development" ? err && err.stack : undefined,
+  });
 }
 
 module.exports = { notFoundHandler, errorHandler };

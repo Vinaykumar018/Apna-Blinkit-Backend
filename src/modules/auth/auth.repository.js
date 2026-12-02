@@ -22,14 +22,21 @@ async function findUserById(id) {
   return result.rows[0] || null;
 }
 
-async function createUser({ name, email = null, phone, passwordHash, role }) {
+async function createUser({ name, email = null, phone, passwordHash, role, isActive = true }) {
   const result = await query(
     `
       INSERT INTO users (name, email, phone, password_hash, role, is_active)
-      VALUES ($1, $2, $3, $4, $5, TRUE)
+      VALUES ($1, $2, $3, $4, $5, $6)
       RETURNING id, name, email, phone, role, is_active, created_at;
     `,
-    [name.trim(), email ? email.trim().toLowerCase() : null, phone.trim(), passwordHash, role]
+    [
+      name.trim(),
+      email ? email.trim().toLowerCase() : null,
+      phone.trim(),
+      passwordHash,
+      role,
+      isActive,
+    ]
   );
   return result.rows[0];
 }
