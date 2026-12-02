@@ -336,6 +336,13 @@ test("migration files are numbered and in order", () => {
   assert.equal(new Set(names.map((n) => n.slice(0, 3))).size, names.length, "two migrations share a number");
 });
 
+test("a migration checked out with Windows line endings is not seen as edited", () => {
+  const { checksumOf } = require("../src/database/migrate");
+  const sql = "CREATE TABLE a (id INT);\nCREATE TABLE b (id INT);\n";
+  assert.equal(checksumOf(sql.replace(/\n/g, "\r\n")), checksumOf(sql));
+  assert.notEqual(checksumOf(sql + "-- edit\n"), checksumOf(sql));
+});
+
 // ---------------------------------------------------------------- configuration
 
 test("production refuses weak or missing settings", () => {

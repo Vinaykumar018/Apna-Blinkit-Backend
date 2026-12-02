@@ -26,9 +26,16 @@ function readMigrationFiles() {
     .sort()
     .map((file) => {
       const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
-      const checksum = crypto.createHash("sha256").update(sql).digest("hex");
-      return { name: file, sql, checksum };
+      return { name: file, sql, checksum: checksumOf(sql) };
     });
+}
+
+/**
+ * Checksum of a migration's text. Line endings are normalised first, so a file
+ * that git checks out with Windows (CRLF) endings is not mistaken for an edit.
+ */
+function checksumOf(sql) {
+  return crypto.createHash("sha256").update(sql.replace(/\r\n/g, "\n")).digest("hex");
 }
 
 async function ensureMigrationsTable(client) {
@@ -134,4 +141,4 @@ if (require.main === module) {
     .finally(() => getPool().end().catch(() => {}));
 }
 
-module.exports = { migrate, assertSchemaUpToDate, readMigrationFiles };
+module.exports = { migrate, assertSchemaUpToDate, readMigrationFiles, checksumOf };
