@@ -1,10 +1,22 @@
 const express = require("express");
 const adminController = require("./admin.controller");
-const { validateDashboardQuery } = require("./admin.validation");
+const {
+  validateAdminLogin,
+  validateDashboardQuery,
+} = require("./admin.validation");
+const { authenticate, authorizeRoles } = require("../../middlewares/auth.middleware");
 
 const router = express.Router();
 
 router.get("/health", adminController.health);
-router.get("/dashboard", validateDashboardQuery, adminController.getDashboard);
+router.post("/login", validateAdminLogin, adminController.login);
+router.get("/me", authenticate, authorizeRoles("super_admin"), adminController.me);
+router.get(
+  "/dashboard",
+  authenticate,
+  authorizeRoles("super_admin"),
+  validateDashboardQuery,
+  adminController.getDashboard
+);
 
 module.exports = router;

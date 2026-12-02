@@ -1,14 +1,31 @@
-/**
- * Auth model definition placeholder.
- * Supported roles based on project ecosystem: customer, vendor, delivery_partner, super_admin.
- */
 const AUTH_ROLES = ["customer", "vendor", "delivery_partner", "super_admin"];
+const PUBLIC_REGISTER_ROLES = ["customer", "vendor", "delivery_partner"];
 
 const AuthSchemaFields = {
+  id: "number",
   name: "string",
+  email: "string | null",
   phone: "string",
   role: AUTH_ROLES,
   isActive: "boolean",
 };
 
-module.exports = { AUTH_ROLES, AuthSchemaFields };
+function sanitizeUser(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    isActive: user.is_active,
+    createdAt: user.created_at,
+  };
+}
+
+module.exports = {
+  AUTH_ROLES,
+  PUBLIC_REGISTER_ROLES,
+  AuthSchemaFields,
+  sanitizeUser,
+};

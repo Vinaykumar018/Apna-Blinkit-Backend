@@ -141,6 +141,10 @@ Delivery permissions: Delivery partners can access only their assigned orders, n
 Delivery charges, partner incentives, assignment rules, payout frequency and delivery verification through OTP are yet to be finalized.
 
 
+//CONNECTED PROJECTED
+this project is linked with quickAdminPanel which is Superadmin 
+
+
 
 
 

@@ -1,16 +1,43 @@
-/**
- * Auth data access layer placeholder.
- * Replace stub methods with database queries once MongoDB or PostgreSQL is connected.
- */
+const { query } = require("../../config/db");
+
 async function findUserByPhone(phone) {
+  const result = await query("SELECT * FROM users WHERE phone = $1 LIMIT 1", [phone]);
+  return result.rows[0] || null;
+}
+
+async function findUserByEmail(email) {
+  if (!email) return null;
+  const result = await query("SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1", [email]);
+  return result.rows[0] || null;
+}
+
+async function findUserByIdentifier({ email, phone }) {
+  if (email) return findUserByEmail(email);
+  if (phone) return findUserByPhone(phone);
   return null;
 }
 
-async function createUser(payload) {
-  return {
-    id: null,
-    ...payload,
-  };
+async function findUserById(id) {
+  const result = await query("SELECT * FROM users WHERE id = $1 LIMIT 1", [id]);
+  return result.rows[0] || null;
 }
 
-module.exports = { findUserByPhone, createUser };
+async function createUser({ name, email = null, phone, passwordHash, role }) {
+  const result = await query(
+    `
+      INSERT INTO users (name, email, phone, password_hash, role, is_active)
+      VALUES ($1, $2, $3, $4, $5, TRUE)
+      RETURNING id, name, email, phone, role, is_active, created_at;
+    `,
+    [name.trim(), email ? email.trim().toLowerCase() : null, phone.trim(), passwordHash, role]
+  );
+  return result.rows[0];
+}
+
+module.exports = {
+  findUserByPhone,
+  findUserByEmail,
+  findUserByIdentifier,
+  findUserById,
+  createUser,
+};

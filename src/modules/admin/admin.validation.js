@@ -1,8 +1,10 @@
-/**
- * Admin request validation placeholder.
- */
+const { validateLogin } = require("../auth/auth.validation");
+
 function validateDashboardQuery(req, res, next) {
   return next();
 }
 
-module.exports = { validateDashboardQuery };
+module.exports = {
+  validateAdminLogin: validateLogin,
+  validateDashboardQuery,
+};

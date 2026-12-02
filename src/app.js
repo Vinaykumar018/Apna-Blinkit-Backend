@@ -4,6 +4,7 @@ const env = require("./config/env");
 const modulesRouter = require("./modules");
 const { notFoundHandler, errorHandler } = require("./middlewares/error.middleware");
 const { sendSuccess } = require("./utils/apiResponse");
+const { query } = require("./config/db");
 
 const app = express();
 
@@ -22,6 +23,14 @@ app.get("/health", (req, res) => {
   return sendSuccess(res, {
     message: "OK",
     data: { uptime: process.uptime() },
+  });
+});
+
+app.get("/health/db", async (req, res) => {
+  const result = await query("SELECT NOW() AS db_time");
+  return sendSuccess(res, {
+    message: "Database connected",
+    data: { dbTime: result.rows[0].db_time },
   });
 });
 
