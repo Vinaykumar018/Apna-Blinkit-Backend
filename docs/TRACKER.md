@@ -27,7 +27,7 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | Topic | Decision |
 |---|---|
 | Fulfilment model | Bilhaur launches with partner local shops only (D-002, 2026-12-03). Hubs stay supported in the same `stores` table (`source_type`) for later. |
-| Customer browsing | Shop-first (D-026): pick a shop, then see that shop's items. One store per order (D-003). Search shows the shop beside each result. Shop ranking pending (D-027). |
+| Customer browsing | Shop-first (D-026): pick a shop, then see that shop's items. The cart may mix shops; checkout makes one store order per shop under one payment (D-003, D-029). Search shows the shop beside each result. Shop ranking pending (D-027). |
 | Ids | UUID everywhere. |
 | Response format | `{ success, message, data, meta, error }`; errors carry `error.code` and `error.fields`. |
 | Roles | `customer`, `vendor`, `delivery_partner`, `super_admin`. The role is read from the database on every request. |
@@ -109,11 +109,11 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 
 | Status | Phase | Notes |
 |---|---|---|
-| ⬜ | 3 Customer commerce: catalogue, search, cart, checkout quote, orders | One store per order (D-003). Placeholder `cart`/`order` modules to replace. Planned shop-first APIs (D-026): `GET /stores?zoneId=` (open shops serving the address), `GET /stores/:id/catalogue` (that shop's sellable listings by category), `GET /search?q=&zoneId=` (results carry the shop's name and price). Shop order is configurable until D-027 is decided. Changing shop clears or rebuilds the cart. |
+| ⬜ | 3 Customer commerce: catalogue, search, cart, checkout quote, orders | Multi-shop cart (D-029): `checkouts` (one per payment) → `orders` (one per store) → `order_items`. Each vendor sees only their own store order; a rejected store order is cancelled and refunded alone. Placeholder `cart`/`order` modules to replace. Planned shop-first APIs (D-026): `GET /stores?zoneId=` (open shops serving the address), `GET /stores/:id/catalogue` (that shop's sellable listings by category), `GET /search?q=&zoneId=` (results carry the shop's name and price). Shop order is configurable until D-027 is decided. At most 3–4 shops per checkout (config, start at 4) and one delivery fee per checkout (D-030; amount pending D-013). |
 | ⬜ | Vendor quick price/availability update | Vegetable prices change daily; the vendor app needs a fast list to edit price and mark items available. `PATCH /vendor/listings/:id` already supports it. |
 | ⬜ | 4 Vendor operations: order queue, accept/reject, ready | Response window pending (⛔). |
 | ⬜ | 5 Payments | Provider pending (⛔ D-019). |
-| ⬜ | 6 Delivery: dispatch, assignments, proof | Placeholder `delivery` module to replace. |
+| ⬜ | 6 Delivery: dispatch, assignments, proof | Placeholder `delivery` module to replace. One delivery task per checkout: one rider, a pickup stop per shop, then the customer (D-030). |
 | ⬜ | 7 Admin finance: COD, ledgers, settlements, support, reports | Commission, payout, COD rules pending (⛔ D-012, D-015, D-017). |
 | ⬜ | 8 Pilot readiness | Security review, backups, load test. |
 
@@ -122,5 +122,5 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 D-012 commission · D-013 delivery fee · D-014 minimum order · D-015 payout cycle ·
 D-016 rider earnings · D-017 COD policy · D-018 cancellation/refund · D-019 payment
 provider · D-020 OTP/SMS provider · D-021 village schedule · D-027 shop order ·
-D-028 loose produce weight. D-029 combined checkout is deferred past the MVP. Until decided, code uses
+D-028 loose produce weight. Until decided, code uses
 configuration with a safe disabled default and never hard-codes a value.
