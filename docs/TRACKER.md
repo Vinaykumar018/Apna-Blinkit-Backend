@@ -26,7 +26,8 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 
 | Topic | Decision |
 |---|---|
-| Fulfilment model | Hybrid: platform hubs + partner stores, in one `stores` table (`source_type`). |
+| Fulfilment model | Bilhaur launches with partner local shops only (D-002, 2026-12-03). Hubs stay supported in the same `stores` table (`source_type`) for later. |
+| Customer browsing | Shop-first (D-026): pick a shop, then see that shop's items. One store per order (D-003). Search shows the shop beside each result. Shop ranking pending (D-027). |
 | Ids | UUID everywhere. |
 | Response format | `{ success, message, data, meta, error }`; errors carry `error.code` and `error.fields`. |
 | Roles | `customer`, `vendor`, `delivery_partner`, `super_admin`. The role is read from the database on every request. |
@@ -99,16 +100,17 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ⬜ | Product images | Needs a storage choice (e.g. Supabase Storage or S3). |
 | ✅ | Store listings (price, availability per store/hub) | Migration `004_store_listings.sql`, `src/modules/listing/`. Price and MRP in paise; price never above MRP. Hubs default to `tracked` stock, partner stores to `untracked` (marked available by hand). Vendors edit their own stores' listings. `isSellable` says whether customers can buy it. |
 | ⬜ | Searchable pack-size picker in the panel | The listing form loads the first 100 pack sizes; `GET /admin/variants?search=` is ready for a search box. |
-| ⬜ | Inventory balances and stock movements — **next task** | Per store and variant, for `tracked` listings. Every change is a movement with actor, reason and reference. |
+| ⬜ | Inventory balances and stock movements — **next task** | Per store and variant, for `tracked` listings. Every change is a movement with actor, reason and reference. With no hub at launch (D-002), shops use `untracked` listings, so this matters mainly when a shop chooses to count stock. |
 | ⬜ | Stock reservations | Atomic; stock must never go negative (docs 03_DATABASE_DESIGN §4). Concurrency test required. |
 | ✅ | Category tree admin (create, rename, move, reorder, switch off) | `src/modules/category/`, `/admin/categories`. Two levels; cannot switch off while it has active products or subcategories. |
-| ⬜ | Customer catalogue (`/products` with store prices) | Phase 3; the old placeholder `/products` route is removed. |
+| ⬜ | Customer catalogue | Phase 3, shop-first (D-026); see below. The old placeholder `/products` route is removed. |
 
 ## Phase 3 onwards
 
 | Status | Phase | Notes |
 |---|---|---|
-| ⬜ | 3 Customer commerce: catalogue, search, cart, checkout quote, orders | One store per order (D-003). Placeholder `cart`/`order` modules to replace. |
+| ⬜ | 3 Customer commerce: catalogue, search, cart, checkout quote, orders | One store per order (D-003). Placeholder `cart`/`order` modules to replace. Planned shop-first APIs (D-026): `GET /stores?zoneId=` (open shops serving the address), `GET /stores/:id/catalogue` (that shop's sellable listings by category), `GET /search?q=&zoneId=` (results carry the shop's name and price). Shop order is configurable until D-027 is decided. Changing shop clears or rebuilds the cart. |
+| ⬜ | Vendor quick price/availability update | Vegetable prices change daily; the vendor app needs a fast list to edit price and mark items available. `PATCH /vendor/listings/:id` already supports it. |
 | ⬜ | 4 Vendor operations: order queue, accept/reject, ready | Response window pending (⛔). |
 | ⬜ | 5 Payments | Provider pending (⛔ D-019). |
 | ⬜ | 6 Delivery: dispatch, assignments, proof | Placeholder `delivery` module to replace. |
@@ -119,5 +121,6 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 
 D-012 commission · D-013 delivery fee · D-014 minimum order · D-015 payout cycle ·
 D-016 rider earnings · D-017 COD policy · D-018 cancellation/refund · D-019 payment
-provider · D-020 OTP/SMS provider · D-021 village schedule. Until decided, code uses
+provider · D-020 OTP/SMS provider · D-021 village schedule · D-027 shop order ·
+D-028 loose produce weight. D-029 combined checkout is deferred past the MVP. Until decided, code uses
 configuration with a safe disabled default and never hard-codes a value.
