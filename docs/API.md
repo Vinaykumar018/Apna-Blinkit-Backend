@@ -20,6 +20,7 @@ list is the contract for the apps and the admin panel.
 
 Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 `NOT_FOUND` (404), `CONFLICT` (409), `NOT_READY` (409, with `fields` listing what is missing),
+`INSUFFICIENT_STOCK` (409, stock would go below zero or below what is held for orders),
 `TOO_MANY_REQUESTS` (429), `INTERNAL_ERROR` (500).
 
 - Unknown body fields are rejected (400).
@@ -103,7 +104,9 @@ refused with **409 `NOT_SERVICEABLE`**; an unknown zone is a 400.
 | GET | `/vendor/stores` | The vendor's own stores. |
 | GET | `/vendor/listings` | Listings of the vendor's own stores; same filters as the admin list. |
 | POST | `/vendor/stores/:id/listings` | `{variantId, pricePaise, mrpPaise?, isAvailable?}` for an own store. |
-| PATCH | `/vendor/listings/:id` | `{pricePaise?, mrpPaise?, isAvailable?, isActive?}`. Changes are audited. |
+| PATCH | `/vendor/listings/:id` | `{pricePaise?, mrpPaise?, isAvailable?, isActive?, lowStockThreshold?}`. Changes are audited. |
+| GET | `/vendor/listings/:id/stock-movements` | Stock history of an own listing; `?type&page&pageSize`. |
+| POST | `/vendor/listings/:id/stock-movements` | Same as the admin version, for an own store. |
 | PATCH | `/vendor/stores/:id/accepting` | `{isAcceptingOrders}`; only for an active store of an active vendor. |
 
 ## Rider app (role `delivery_partner`)
@@ -164,8 +167,11 @@ Every change is written to the audit log.
 | POST | `/admin/products/:id/status` | `{isActive, reason?}`. Going live returns `NOT_READY` without an active pack size or active category. |
 | POST | `/admin/products/:id/variants` | variant = `{baseUnit: g\|kg\|ml\|l\|piece\|pack\|dozen\|bunch, unitQuantity, name?, sku?, barcode?, sortOrder?}`. Name defaults to "500 g"; SKU is generated when left out. |
 | GET | `/admin/variants` | Pack sizes with `productName`, for pickers. `?search&isActive&page&pageSize`. |
-| GET | `/admin/listings` | `?storeId&productId&variantId&search&isAvailable&isActive&page&pageSize`. Rows carry store, product and pack names, `pricePaise`, `mrpPaise`, `stockMode`, `isSellable`, `updatedByName`. |
+| GET | `/admin/listings` | `?storeId&productId&variantId&search&isAvailable&isActive&stockMode&lowStock&page&pageSize`. Rows carry store, product and pack names, `pricePaise`, `mrpPaise`, `stockMode`, `isSellable`, `updatedByName`, and for `tracked` listings `onHand`, `reserved`, `availableQuantity` (null when untracked), `lowStockThreshold`, `isLowStock`. A tracked listing is sellable only with `availableQuantity > 0`. |
 | POST | `/admin/stores/:id/listings` | `{variantId, pricePaise, mrpPaise?, stockMode?: tracked\|untracked, isAvailable?}`. One listing per pack size per store. Hubs default to `tracked`. |
 | GET | `/admin/listings/:id` | |
-| PATCH | `/admin/listings/:id` | `{pricePaise?, mrpPaise?, stockMode?, isAvailable?, isActive?}`. Price never above MRP. |
+| PATCH | `/admin/listings/:id` | `{pricePaise?, mrpPaise?, stockMode?, isAvailable?, isActive?, lowStockThreshold?}`. Price never above MRP. `lowStockThreshold` null = no warning. |
+| GET | `/admin/listings/:id/stock-movements` | Stock history, newest first; `?type&page&pageSize`. Rows carry `type`, `onHandChange`, `reservedChange`, `onHandAfter`, `reservedAfter`, `reason`, `referenceText`, `actorName`. |
+| POST | `/admin/listings/:id/stock-movements` | `{type, quantity, reason, reference?}`. `type`: `opening_balance` (once), `purchase_receipt`, `return_restock` (add, quantity ≥ 1); `damage`, `expiry_wastage` (remove, quantity ≥ 1); `manual_adjustment` (signed, ≠ 0); `stock_count` (quantity = counted total). Reason required. Only for `tracked` listings, otherwise `NOT_READY`. Taking stock below 0 or below what is held for orders returns `INSUFFICIENT_STOCK`. Returns `{movement, listing}`. |
+| GET | `/admin/stock-movements` | All stock history; `?storeId&type&page&pageSize`. |
 | PATCH | `/admin/variants/:variantId` | Same fields plus `isActive`; a live product keeps at least one active pack size. |

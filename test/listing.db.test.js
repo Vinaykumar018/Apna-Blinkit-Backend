@@ -141,6 +141,12 @@ test("store listings", async (t) => {
 
   await t.test("customers can buy only when product, pack, listing and store are all on", async () => {
     await database.client.query("UPDATE products SET is_active = TRUE WHERE id = $1", [ids.product]);
+    const empty = await admin("GET", `/admin/listings/${hubListing.id}`);
+    assert.equal(empty.body.data.isSellable, false, "the hub counts stock and has none yet");
+
+    await admin("POST", `/admin/listings/${hubListing.id}/stock-movements`, {
+      type: "opening_balance", quantity: 10, reason: "First count",
+    });
     const live = await admin("GET", `/admin/listings/${hubListing.id}`);
     assert.equal(live.body.data.isSellable, true);
 

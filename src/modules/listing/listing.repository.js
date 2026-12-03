@@ -5,13 +5,22 @@ const defaultDb = { query };
 
 // A listing can be bought only when the listing, its pack size, product,
 // category and store are all switched on and the store is taking orders.
+// A stock-counted (tracked) listing also needs at least one unit not held for orders.
+const AVAILABLE = "(COALESCE(b.on_hand, 0) - COALESCE(b.reserved, 0))";
 const LISTING_SELECT = `
   SELECT l.id, l.store_id, s.name AS store_name, s.source_type, s.vendor_id,
          l.variant_id, v.name AS variant_name, v.sku, v.product_id, p.name AS product_name,
          p.brand, c.name AS category_name,
          l.price_paise, l.mrp_paise, l.stock_mode, l.is_available, l.is_active,
          (l.is_active AND l.is_available AND v.is_active AND p.is_active AND c.is_active
-          AND s.status = 'active' AND s.is_accepting_orders) AS is_sellable,
+          AND s.status = 'active' AND s.is_accepting_orders
+          AND (l.stock_mode = 'untracked' OR ${AVAILABLE} > 0)) AS is_sellable,
+         CASE WHEN l.stock_mode = 'tracked' THEN COALESCE(b.on_hand, 0) END AS on_hand,
+         CASE WHEN l.stock_mode = 'tracked' THEN COALESCE(b.reserved, 0) END AS reserved,
+         CASE WHEN l.stock_mode = 'tracked' THEN ${AVAILABLE} END AS available_quantity,
+         l.low_stock_threshold,
+         (l.stock_mode = 'tracked' AND l.low_stock_threshold IS NOT NULL
+          AND ${AVAILABLE} <= l.low_stock_threshold) AS is_low_stock,
          l.updated_by, u.name AS updated_by_name, l.created_at, l.updated_at
   FROM store_listings l
   JOIN stores s ON s.id = l.store_id
@@ -19,6 +28,7 @@ const LISTING_SELECT = `
   JOIN products p ON p.id = v.product_id
   JOIN categories c ON c.id = p.category_id
   LEFT JOIN users u ON u.id = l.updated_by
+  LEFT JOIN inventory_balances b ON b.store_id = l.store_id AND b.variant_id = l.variant_id
 `;
 
 const FROM = `
@@ -26,9 +36,12 @@ const FROM = `
   JOIN stores s ON s.id = l.store_id
   JOIN product_variants v ON v.id = l.variant_id
   JOIN products p ON p.id = v.product_id
+  LEFT JOIN inventory_balances b ON b.store_id = l.store_id AND b.variant_id = l.variant_id
 `;
 
-async function list({ storeId, vendorId, productId, variantId, search, isAvailable, isActive, page, pageSize }) {
+async function list({
+  storeId, vendorId, productId, variantId, search, isAvailable, isActive, stockMode, lowStock, page, pageSize,
+}) {
   const where = [];
   const params = [];
   const add = (sql, value) => {
@@ -41,6 +54,10 @@ async function list({ storeId, vendorId, productId, variantId, search, isAvailab
   if (variantId) add("l.variant_id = ?", variantId);
   if (isAvailable !== undefined) add("l.is_available = ?", isAvailable);
   if (isActive !== undefined) add("l.is_active = ?", isActive);
+  if (stockMode) add("l.stock_mode = ?", stockMode);
+  if (lowStock === true) {
+    where.push(`l.stock_mode = 'tracked' AND l.low_stock_threshold IS NOT NULL AND ${AVAILABLE} <= l.low_stock_threshold`);
+  }
   if (search) add("(p.name ILIKE ? OR v.name ILIKE ? OR v.sku ILIKE ? OR s.name ILIKE ?)", likePattern(search));
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
@@ -94,6 +111,7 @@ async function update(id, changes, db) {
     stockMode: "stock_mode",
     isAvailable: "is_available",
     isActive: "is_active",
+    lowStockThreshold: "low_stock_threshold",
     updatedBy: "updated_by",
   });
 }

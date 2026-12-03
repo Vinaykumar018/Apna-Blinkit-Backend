@@ -100,8 +100,9 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ⬜ | Product images | Needs a storage choice (e.g. Supabase Storage or S3). |
 | ✅ | Store listings (price, availability per store/hub) | Migration `004_store_listings.sql`, `src/modules/listing/`. Price and MRP in paise; price never above MRP. Hubs default to `tracked` stock, partner stores to `untracked` (marked available by hand). Vendors edit their own stores' listings. `isSellable` says whether customers can buy it. |
 | ⬜ | Searchable pack-size picker in the panel | The listing form loads the first 100 pack sizes; `GET /admin/variants?search=` is ready for a search box. |
-| ⬜ | Inventory balances and stock movements — **next task** | Per store and variant, for `tracked` listings. Every change is a movement with actor, reason and reference. With no hub at launch (D-002), shops use `untracked` listings, so this matters mainly when a shop chooses to count stock. |
-| ⬜ | Stock reservations | Atomic; stock must never go negative (docs 03_DATABASE_DESIGN §4). Concurrency test required. |
+| ✅ | Inventory balances and stock movements | Migration `005_inventory.sql`, `src/modules/inventory/`. Per store and pack size, for `tracked` listings only. Every change is a row in `stock_movements` (actor, reason, reference, balance after); rows cannot be edited or deleted. Database checks keep `on_hand ≥ reserved ≥ 0`. `inventory.service.recordMovement` locks the balance row and is what reservations will use. Tracked listings sell only while stock is free. Optional low-stock level per listing. |
+| ⬜ | Inventory screen in the panel | Stock column and "Add stock / count" form on listings, history per listing, low-stock filter. APIs ready. |
+| ⬜ | Stock reservations — **next task** | Build on `recordMovement` (`reservation`, `reservation_release`, `sale_deduction`) when checkouts exist. Needs a concurrency test with two real connections reserving the last unit. Expiry time and deduction point are business policy (docs 05/03), not coded defaults. |
 | ✅ | Category tree admin (create, rename, move, reorder, switch off) | `src/modules/category/`, `/admin/categories`. Two levels; cannot switch off while it has active products or subcategories. |
 | ⬜ | Customer catalogue | Phase 3, shop-first (D-026); see below. The old placeholder `/products` route is removed. |
 

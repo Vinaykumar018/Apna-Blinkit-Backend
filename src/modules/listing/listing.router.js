@@ -12,6 +12,9 @@ const listFilters = query({
   search: { type: "string", max: 100 },
   isAvailable: { type: "boolean" },
   isActive: { type: "boolean" },
+  stockMode: { type: "enum", values: ["tracked", "untracked"] },
+  // Tracked listings at or below their low-stock level.
+  lowStock: { type: "boolean" },
   ...pagination,
 });
 
@@ -29,6 +32,8 @@ const updateFields = {
   stockMode: { type: "enum", values: ["tracked", "untracked"] },
   isAvailable: { type: "boolean" },
   isActive: { type: "boolean" },
+  // Warn when stock falls to this many packs; null = no warning.
+  lowStockThreshold: { type: "number", integer: true, min: 0, max: 1000000, nullable: true },
 };
 
 // Vendors set price and availability; how stock is counted stays with the admin.
