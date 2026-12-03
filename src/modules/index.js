@@ -10,6 +10,7 @@ const auditRouter = require("./audit/audit.router");
 const rider = require("./rider/rider.router");
 const user = require("./user/user.router");
 const address = require("./address/address.router");
+const listing = require("./listing/listing.router");
 const { requireRoles } = require("../middlewares/auth.middleware");
 const cartRouter = require("./cart/cart.router");
 const orderRouter = require("./order/order.router");
@@ -20,7 +21,8 @@ const superAdmin = requireRoles("super_admin");
 
 /** Wrap a router so every request to it must come from a Super Admin. */
 function superAdminOnly(inner) {
-  const wrapped = express.Router();
+  // mergeParams keeps ids from the mount path, e.g. /admin/stores/:id/listings.
+  const wrapped = express.Router({ mergeParams: true });
   wrapped.use(superAdmin, inner);
   return wrapped;
 }
@@ -31,7 +33,9 @@ router.use("/auth", authRouter);
 router.use("/admin/service-areas", superAdminOnly(serviceArea.adminRouter));
 router.use("/admin/zones", superAdminOnly(serviceArea.zoneAdminRouter));
 router.use("/admin/vendors", superAdminOnly(vendor.adminRouter));
+router.use("/admin/stores/:id/listings", superAdminOnly(listing.adminStoreRouter));
 router.use("/admin/stores", superAdminOnly(store.adminRouter));
+router.use("/admin/listings", superAdminOnly(listing.adminRouter));
 router.use("/admin/audit-logs", superAdminOnly(auditRouter));
 router.use("/admin/delivery-partners", superAdminOnly(rider.adminRouter));
 router.use("/admin/users", superAdminOnly(user.adminRouter));
@@ -44,7 +48,9 @@ router.use("/admin", adminRouter);
 router.use("/customer/addresses", requireRoles("customer"), address.customerRouter);
 
 // Vendor app.
+router.use("/vendor/stores/:id/listings", requireRoles("vendor"), listing.vendorStoreRouter);
 router.use("/vendor/stores", requireRoles("vendor"), store.vendorRouter);
+router.use("/vendor/listings", requireRoles("vendor"), listing.vendorRouter);
 
 // Public reads for the customer app.
 router.use("/service-areas", serviceArea.publicRouter);

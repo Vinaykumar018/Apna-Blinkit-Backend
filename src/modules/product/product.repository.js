@@ -108,6 +108,36 @@ async function listVariants(productId, db = defaultDb) {
   return result.rows.map(toCamel);
 }
 
+/** Pack sizes with their product, for pickers (e.g. adding a listing). */
+async function searchVariants({ search, isActive, page, pageSize }) {
+  const where = [];
+  const params = [];
+  if (search) {
+    params.push(likePattern(search));
+    const n = `$${params.length}`;
+    where.push(`(p.name ILIKE ${n} OR p.brand ILIKE ${n} OR v.name ILIKE ${n} OR v.sku ILIKE ${n} OR v.barcode ILIKE ${n})`);
+  }
+  if (isActive !== undefined) {
+    params.push(isActive);
+    where.push(`v.is_active = $${params.length} AND p.is_active = $${params.length}`);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const from = "FROM product_variants v JOIN products p ON p.id = v.product_id";
+  const total = await query(`SELECT COUNT(*)::int AS total ${from} ${whereSql};`, params);
+  params.push(pageSize, (page - 1) * pageSize);
+  const rows = await query(
+    `
+      SELECT v.id, v.product_id, p.name AS product_name, p.brand, v.name, v.sku, v.barcode,
+             v.base_unit, v.unit_quantity::float8 AS unit_quantity, v.is_active, p.is_active AS product_is_active
+      ${from} ${whereSql}
+      ORDER BY p.name, v.sort_order
+      LIMIT $${params.length - 1} OFFSET $${params.length};
+    `,
+    params
+  );
+  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+}
+
 async function findVariantById(id, db = defaultDb) {
   const result = await db.query(`${VARIANT_SELECT} WHERE v.id = $1;`, [id]);
   return toCamel(result.rows[0]);
@@ -158,6 +188,7 @@ module.exports = {
   updateProduct,
   listVariants,
   findVariantById,
+  searchVariants,
   skuTaken,
   createVariant,
   updateVariant,

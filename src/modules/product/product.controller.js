@@ -169,6 +169,11 @@ async function changeStatus(req, res) {
   return sendSuccess(res, { message: isActive ? "Product is live" : "Product is hidden", data: product });
 }
 
+async function listVariants(req, res) {
+  const { items, total } = await repo.searchVariants(req.validQuery);
+  return sendSuccess(res, { message: "Pack sizes fetched", data: items, meta: pageMeta(req.validQuery, total) });
+}
+
 async function createVariant(req, res) {
   const variant = await withTransaction(async (db) => {
     const product = await getProductOr404(req.params.id, db, { lock: true });
@@ -204,4 +209,14 @@ async function updateVariant(req, res) {
   return sendSuccess(res, { message: "Pack size updated", data: variant });
 }
 
-module.exports = { list, getById, create, update, changeStatus, createVariant, updateVariant, defaultVariantName };
+module.exports = {
+  list,
+  getById,
+  create,
+  update,
+  changeStatus,
+  listVariants,
+  createVariant,
+  updateVariant,
+  defaultVariantName,
+};

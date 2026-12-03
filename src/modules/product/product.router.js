@@ -58,6 +58,11 @@ adminRouter.post("/:id/variants", idParam("id"), body(variantFields), controller
 
 // Admin: mounted at /api/v1/admin/variants.
 const variantAdminRouter = express.Router();
+variantAdminRouter.get(
+  "/",
+  query({ search: { type: "string", max: 100 }, isActive: { type: "boolean" }, ...pagination }),
+  controller.listVariants
+);
 variantAdminRouter.patch(
   "/:variantId",
   idParam("variantId"),

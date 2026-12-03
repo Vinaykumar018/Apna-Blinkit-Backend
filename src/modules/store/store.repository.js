@@ -24,6 +24,7 @@ const STORE_SELECT = `
           FROM store_service_zones ssz JOIN zones z ON z.id = ssz.zone_id
           WHERE ssz.store_id = s.id) AS zone_names,
          (SELECT COUNT(DISTINCT h.day_of_week)::int FROM store_hours h WHERE h.store_id = s.id) AS open_days,
+         (SELECT COUNT(*)::int FROM store_listings sl WHERE sl.store_id = s.id AND sl.is_active) AS active_listing_count,
          s.created_at, s.updated_at
   FROM stores s
   JOIN service_areas sa ON sa.id = s.service_area_id

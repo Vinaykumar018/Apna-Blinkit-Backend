@@ -101,6 +101,9 @@ refused with **409 `NOT_SERVICEABLE`**; an unknown zone is a 400.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/vendor/stores` | The vendor's own stores. |
+| GET | `/vendor/listings` | Listings of the vendor's own stores; same filters as the admin list. |
+| POST | `/vendor/stores/:id/listings` | `{variantId, pricePaise, mrpPaise?, isAvailable?}` for an own store. |
+| PATCH | `/vendor/listings/:id` | `{pricePaise?, mrpPaise?, isAvailable?, isActive?}`. Changes are audited. |
 | PATCH | `/vendor/stores/:id/accepting` | `{isAcceptingOrders}`; only for an active store of an active vendor. |
 
 ## Rider app (role `delivery_partner`)
@@ -131,7 +134,7 @@ Every change is written to the audit log.
 | GET | `/admin/vendors/:id` | With `stores`. |
 | PATCH | `/admin/vendors/:id` | Same fields, all optional. |
 | POST | `/admin/vendors/:id/status` | `{status, reason?}`; reason needed for suspended/rejected. |
-| GET | `/admin/stores` | `?sourceType&status&serviceAreaId&vendorId&search&page&pageSize`. Rows carry `zoneNames` and `openDays`. |
+| GET | `/admin/stores` | `?sourceType&status&serviceAreaId&vendorId&search&page&pageSize`. Rows carry `zoneNames`, `openDays` and `activeListingCount`. |
 | POST | `/admin/stores` | `{sourceType: hub\|partner_store, vendorId?, serviceAreaId, name, phone?, addressLine, latitude?, longitude?}`. |
 | GET | `/admin/stores/:id` | With `zones` and `hours`. |
 | PATCH | `/admin/stores/:id` | `{name?, phone?, addressLine?, latitude?, longitude?}`. |
@@ -160,4 +163,9 @@ Every change is written to the audit log.
 | PATCH | `/admin/products/:id` | Same fields, all optional (no `variants`). |
 | POST | `/admin/products/:id/status` | `{isActive, reason?}`. Going live returns `NOT_READY` without an active pack size or active category. |
 | POST | `/admin/products/:id/variants` | variant = `{baseUnit: g\|kg\|ml\|l\|piece\|pack\|dozen\|bunch, unitQuantity, name?, sku?, barcode?, sortOrder?}`. Name defaults to "500 g"; SKU is generated when left out. |
+| GET | `/admin/variants` | Pack sizes with `productName`, for pickers. `?search&isActive&page&pageSize`. |
+| GET | `/admin/listings` | `?storeId&productId&variantId&search&isAvailable&isActive&page&pageSize`. Rows carry store, product and pack names, `pricePaise`, `mrpPaise`, `stockMode`, `isSellable`, `updatedByName`. |
+| POST | `/admin/stores/:id/listings` | `{variantId, pricePaise, mrpPaise?, stockMode?: tracked\|untracked, isAvailable?}`. One listing per pack size per store. Hubs default to `tracked`. |
+| GET | `/admin/listings/:id` | |
+| PATCH | `/admin/listings/:id` | `{pricePaise?, mrpPaise?, stockMode?, isAvailable?, isActive?}`. Price never above MRP. |
 | PATCH | `/admin/variants/:variantId` | Same fields plus `isActive`; a live product keeps at least one active pack size. |

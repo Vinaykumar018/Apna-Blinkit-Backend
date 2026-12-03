@@ -84,7 +84,8 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 |---|---|---|
 | ✅ | Sign-in, token refresh, sign-out, change password | Panel `src/lib/http.ts` (refresh once on 401, shared between parallel calls), `src/lib/api.ts`. |
 | ✅ | Live screens: dashboard, towns + zones, vendors, stores/hubs (zones, hours, go-live, pause), riders (approve), customers (block), staff (add), audit log | Mapping per screen in panel `src/lib/live.ts`. Other screens show sample data with a notice. |
-| ✅ | Catalogue screen: products, pack sizes, go live / hide, categories tab | Panel `catalogue/`, `components/Variants.tsx`, `components/Categories.tsx`. Store listings tab still sample data. |
+| ✅ | Catalogue screen: products, pack sizes, go live / hide, categories tab | Panel `catalogue/`, `components/Variants.tsx`, `components/Categories.tsx`. |
+| ✅ | Store listings in the panel | Catalogue "Store listings" tab, store page Listings tab, add/edit form (prices typed in rupees, sent as paise). |
 | ✅ | Backend additions for the panel | `GET /admin/zones`, `GET /admin/zones/:id`, store `zoneNames`/`openDays`, dashboard pending counts. |
 | ⬜ | Edit / disable staff from the panel | Needs finer staff roles first (see Auth). Disable works today through `POST /admin/users/:id/status`. |
 | ⬜ | Panel password reset | Waits for the SMS provider (⛔ D-020); the panel says so. |
@@ -96,8 +97,9 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 |---|---|---|
 | ✅ | Product master and variants (admin) | Migration `003_catalogue.sql`, `src/modules/product/`. Products start hidden; going live needs an active pack size and category (`NOT_READY`). SKUs made when not given. No price or stock on products (D-022). |
 | ⬜ | Product images | Needs a storage choice (e.g. Supabase Storage or S3). |
-| ⬜ | Store listings (price, availability per store/hub) — **next task** | One listing = one product variant at one store. Money in paise (integer). |
-| ⬜ | Inventory balances and stock movements | Per store and variant. |
+| ✅ | Store listings (price, availability per store/hub) | Migration `004_store_listings.sql`, `src/modules/listing/`. Price and MRP in paise; price never above MRP. Hubs default to `tracked` stock, partner stores to `untracked` (marked available by hand). Vendors edit their own stores' listings. `isSellable` says whether customers can buy it. |
+| ⬜ | Searchable pack-size picker in the panel | The listing form loads the first 100 pack sizes; `GET /admin/variants?search=` is ready for a search box. |
+| ⬜ | Inventory balances and stock movements — **next task** | Per store and variant, for `tracked` listings. Every change is a movement with actor, reason and reference. |
 | ⬜ | Stock reservations | Atomic; stock must never go negative (docs 03_DATABASE_DESIGN §4). Concurrency test required. |
 | ✅ | Category tree admin (create, rename, move, reorder, switch off) | `src/modules/category/`, `/admin/categories`. Two levels; cannot switch off while it has active products or subcategories. |
 | ⬜ | Customer catalogue (`/products` with store prices) | Phase 3; the old placeholder `/products` route is removed. |
