@@ -1,6 +1,6 @@
 const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
-const { authenticateCredentials } = require("../auth/auth.controller");
+const { signInWithPassword } = require("../auth/auth.controller");
 const { sanitizeUser } = require("../auth/auth.modal");
 const authRepository = require("../auth/auth.repository");
 const adminRepository = require("./admin.repository");
@@ -10,13 +10,7 @@ function health(req, res) {
 }
 
 async function login(req, res) {
-  const { email, phone, password } = req.body;
-  const authData = await authenticateCredentials({
-    email,
-    phone,
-    password,
-    requiredRole: "super_admin",
-  });
+  const authData = await signInWithPassword(req, req.body, "admin");
 
   return sendSuccess(res, {
     message: "Admin login successful",

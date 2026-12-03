@@ -11,10 +11,5 @@ const DELIVERY_STATUSES = [
   "delivered",
 ];
 
-const DeliveryPartnerSchemaFields = {
-  userId: "string",
-  isOnline: "boolean",
-  vehicleType: "string",
-};
-
-module.exports = { DELIVERY_STATUSES, DeliveryPartnerSchemaFields };
+// Rider profiles live in src/modules/rider/.
+module.exports = { DELIVERY_STATUSES };

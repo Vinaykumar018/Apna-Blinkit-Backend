@@ -20,6 +20,10 @@ const STORE_SELECT = `
          s.name, s.phone, s.address_line,
          s.latitude::float8 AS latitude, s.longitude::float8 AS longitude,
          s.status, s.is_accepting_orders, ${OPEN_NOW_SQL} AS is_open_now,
+         (SELECT string_agg(z.name, ', ' ORDER BY z.name)
+          FROM store_service_zones ssz JOIN zones z ON z.id = ssz.zone_id
+          WHERE ssz.store_id = s.id) AS zone_names,
+         (SELECT COUNT(DISTINCT h.day_of_week)::int FROM store_hours h WHERE h.store_id = s.id) AS open_days,
          s.created_at, s.updated_at
   FROM stores s
   JOIN service_areas sa ON sa.id = s.service_area_id

@@ -3,7 +3,6 @@ const controller = require("./vendor.controller");
 const { body, query, idParam, pagination } = require("../../utils/schema");
 const { VENDOR_STATUSES } = require("./vendor.modal");
 
-const PHONE = { pattern: /^\+?\d{10,15}$/, patternMessage: "phone must be 10 to 15 digits" };
 const GSTIN = {
   pattern: /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/,
   patternMessage: "gstin must be a valid 15-character GSTIN",
@@ -12,7 +11,7 @@ const GSTIN = {
 const vendorFields = {
   businessName: { type: "string", required: true, max: 160 },
   ownerName: { type: "string", required: true, max: 120 },
-  phone: { type: "string", required: true, ...PHONE },
+  phone: { type: "phone", required: true },
   email: { type: "string", nullable: true, max: 180, lowercase: true, pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, patternMessage: "email is not valid" },
   gstin: { type: "string", nullable: true, uppercase: true, ...GSTIN },
   // The sign-in account of the vendor (registered with role "vendor").

@@ -10,82 +10,52 @@ if (process.env.RUN_DB_TESTS !== "1") {
   return;
 }
 
-require("dotenv").config({ quiet: true });
-process.env.NODE_ENV = "test";
-
 const assert = require("node:assert/strict");
-const { Client } = require("pg");
-const db = require("../src/config/db");
-const { signToken } = require("../src/utils/jwt");
+const { startRolledBackDatabase, startApi, randomPhone } = require("../test-support/db");
+const { signAccessToken } = require("../src/utils/jwt");
 const app = require("../src/app");
 
-let client;
+let database;
 let server;
-let base;
 let adminToken;
 let vendorUserId;
 let customerUserId;
 const suffix = Date.now().toString(36);
 
 before(async () => {
-  const local = /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL);
-  client = new Client({ connectionString: process.env.DATABASE_URL, ssl: local ? false : { rejectUnauthorized: false } });
-  await client.connect();
-  await client.query("BEGIN");
-
-  // The app's own transactions become savepoints inside the outer one.
-  let depth = 0;
-  const txClient = {
-    query(text, params) {
-      if (text === "BEGIN") return client.query(`SAVEPOINT app_${++depth}`);
-      if (text === "COMMIT") return client.query(`RELEASE SAVEPOINT app_${depth--}`);
-      if (text === "ROLLBACK") return client.query(`ROLLBACK TO SAVEPOINT app_${depth--}`);
-      return client.query(text, params);
-    },
-    release() {},
-  };
-  db.setPoolForTests({
-    query: (text, params) => client.query(text, params),
-    connect: async () => txClient,
-    end: async () => {},
-  });
+  database = await startRolledBackDatabase();
+  const { client } = database;
 
   const insertUser = async (role, isActive) =>
     (
       await client.query(
         `INSERT INTO users (name, phone, password_hash, role, is_active)
          VALUES ($1, $2, 'not-a-real-hash', $3, $4) RETURNING id`,
-        [`Test ${role}`, `+91${Math.floor(Math.random() * 1e10).toString().padStart(10, "0")}`, role, isActive]
+        [`Test ${role}`, randomPhone(), role, isActive]
       )
     ).rows[0].id;
 
-  adminToken = signToken({ id: await insertUser("super_admin", true), role: "super_admin" });
+  // A signed-in Super Admin: a user plus a session row.
+  const adminId = await insertUser("super_admin", true);
+  const session = await client.query(
+    `INSERT INTO auth_sessions (user_id, refresh_token_hash, app, expires_at)
+     VALUES ($1, $2, 'admin', NOW() + INTERVAL '1 day') RETURNING id`,
+    [adminId, `test-${suffix}`]
+  );
+  adminToken = signAccessToken({ userId: adminId, sessionId: session.rows[0].id, role: "super_admin" });
   vendorUserId = await insertUser("vendor", false);
   customerUserId = await insertUser("customer", true);
 
-  server = app.listen(0);
-  await new Promise((resolve) => server.once("listening", resolve));
-  base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  server = await startApi(app);
 });
 
 after(async () => {
-  if (server) await new Promise((resolve) => server.close(resolve));
-  if (client) {
-    await client.query("ROLLBACK");
-    await client.end();
-  }
+  if (server) await server.close();
+  if (database) await database.rollback();
 });
 
-async function api(method, path, body, token = adminToken) {
-  const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const response = await fetch(base + path, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return { status: response.status, body: await response.json() };
+function api(method, path, body, token = adminToken) {
+  return server.api(method, path, body, token);
 }
 
 test("Phase 1: configure a town, onboard a vendor and open a store", async (t) => {
@@ -278,5 +248,27 @@ test("Phase 1: configure a town, onboard a vendor and open a store", async (t) =
 
     const stores = await api("GET", `/admin/stores?serviceAreaId=${area.id}&sourceType=hub`);
     assert.equal(stores.body.meta.total, 1);
+  });
+
+  await t.test("the admin panel lists every zone and sees store set-up at a glance", async () => {
+    const zones = await api("GET", `/admin/zones?serviceAreaId=${area.id}&zoneType=village`);
+    assert.equal(zones.status, 200);
+    assert.equal(zones.body.meta.total, 1);
+    assert.equal(zones.body.data[0].id, villageZone.id);
+    assert.equal(zones.body.data[0].serviceAreaName, area.name);
+    assert.equal((await api("GET", `/admin/zones?isActive=true&search=${encodeURIComponent(area.name)}`)).body.meta.total, 1);
+
+    const one = await api("GET", `/admin/zones/${townZone.id}`);
+    assert.equal(one.body.data.serviceAreaName, area.name);
+
+    const listed = (await api("GET", `/admin/stores?serviceAreaId=${area.id}&sourceType=partner_store`)).body.data;
+    const row = listed.find((s) => s.id === store.id);
+    assert.ok(row.zoneNames.split(", ").includes(townZone.name), row.zoneNames);
+    assert.ok(row.openDays > 0);
+
+    const dashboard = await api("GET", "/admin/dashboard");
+    for (const key of ["pendingVendors", "pendingRiders", "pendingStores"]) {
+      assert.equal(typeof dashboard.body.data[key], "number", key);
+    }
   });
 });

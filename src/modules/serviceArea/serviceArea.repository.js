@@ -1,5 +1,5 @@
 const { query } = require("../../config/db");
-const { toCamel, slugify, updateById } = require("../../utils/rows");
+const { toCamel, slugify, updateById, likePattern } = require("../../utils/rows");
 
 const defaultDb = { query };
 
@@ -68,6 +68,36 @@ async function listActiveZonesByArea() {
   return result.rows.map(toCamel);
 }
 
+/** Every zone with its town's name, for the admin panel's zone list. */
+async function listAllZones({ serviceAreaId, zoneType, isActive, search, page, pageSize }) {
+  const where = [];
+  const params = [];
+  const add = (sql, value) => {
+    params.push(value);
+    where.push(sql.replace(/\?/g, `$${params.length}`));
+  };
+  if (serviceAreaId) add("z.service_area_id = ?", serviceAreaId);
+  if (zoneType) add("z.zone_type = ?", zoneType);
+  if (isActive !== undefined) add("z.is_active = ?", isActive);
+  if (search) add("(z.name ILIKE ? OR z.pincode ILIKE ? OR sa.name ILIKE ?)", likePattern(search));
+  const from = "FROM zones z JOIN service_areas sa ON sa.id = z.service_area_id";
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+  const total = await query(`SELECT COUNT(*)::int AS total ${from} ${whereSql};`, params);
+  params.push(pageSize, (page - 1) * pageSize);
+  const rows = await query(
+    `
+      SELECT z.id, z.service_area_id, sa.name AS service_area_name, z.name, z.zone_type,
+             z.delivery_mode, z.pincode, z.is_active, z.created_at, z.updated_at
+      ${from} ${whereSql}
+      ORDER BY sa.name, z.zone_type, z.name
+      LIMIT $${params.length - 1} OFFSET $${params.length};
+    `,
+    params
+  );
+  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+}
+
 async function findZoneById(id, db = defaultDb) {
   const result = await db.query(`${ZONE_SELECT} WHERE z.id = $1;`, [id]);
   return toCamel(result.rows[0]);
@@ -108,6 +138,7 @@ module.exports = {
   updateArea,
   listZones,
   listActiveZonesByArea,
+  listAllZones,
   findZoneById,
   findZonesByIds,
   createZone,

@@ -1,21 +1,11 @@
 /**
  * Vendor rules. A vendor is the business behind one or more partner stores.
- *
- *   pending   -> active (approved) | rejected
- *   active    -> suspended
- *   suspended -> active
- *   rejected  -> pending (re-opened for review)
+ * Its status follows the shared approval life cycle in src/utils/approval.js.
  */
-const VENDOR_STATUSES = ["pending", "active", "suspended", "rejected"];
+const { APPROVAL_STATUSES, APPROVAL_TRANSITIONS, STATUSES_NEEDING_REASON } = require("../../utils/approval");
 
-const VENDOR_STATUS_TRANSITIONS = {
-  pending: ["active", "rejected"],
-  active: ["suspended"],
-  suspended: ["active"],
-  rejected: ["pending"],
+module.exports = {
+  VENDOR_STATUSES: APPROVAL_STATUSES,
+  VENDOR_STATUS_TRANSITIONS: APPROVAL_TRANSITIONS,
+  STATUSES_NEEDING_REASON,
 };
-
-// Saying why protects the business in a dispute, and goes in the audit log.
-const STATUSES_NEEDING_REASON = ["suspended", "rejected"];
-
-module.exports = { VENDOR_STATUSES, VENDOR_STATUS_TRANSITIONS, STATUSES_NEEDING_REASON };

@@ -13,14 +13,6 @@ async function getAssigned(req, res) {
   });
 }
 
-async function updateAvailability(req, res) {
-  const result = await deliveryRepository.updateAvailability(req.user.id, req.body.isOnline);
-  return sendSuccess(res, {
-    message: "Delivery availability updated",
-    data: result,
-  });
-}
-
 async function updateOrderStatus(req, res) {
   const result = await deliveryRepository.updateDeliveryStatus(
     req.params.orderId,
@@ -33,4 +25,4 @@ async function updateOrderStatus(req, res) {
   });
 }
 
-module.exports = { health, getAssigned, updateAvailability, updateOrderStatus };
+module.exports = { health, getAssigned, updateOrderStatus };

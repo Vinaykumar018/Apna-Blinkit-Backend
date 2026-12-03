@@ -40,6 +40,11 @@ async function findVendorById(id, db = defaultDb, { lock = false } = {}) {
   return toCamel(result.rows[0]);
 }
 
+async function findVendorByUserId(userId, db = defaultDb) {
+  const result = await db.query(`${VENDOR_SELECT} WHERE v.user_id = $1;`, [userId]);
+  return toCamel(result.rows[0]);
+}
+
 async function createVendor(vendor, db = defaultDb) {
   const result = await db.query(
     `
@@ -81,6 +86,7 @@ async function stopVendorStoresAccepting(vendorId, db) {
 module.exports = {
   listVendors,
   findVendorById,
+  findVendorByUserId,
   createVendor,
   updateVendor,
   stopVendorStoresAccepting,

@@ -1,0 +1,138 @@
+# API Reference (interim)
+
+Base URL: `/api/v1`. All bodies are JSON. Until the OpenAPI spec exists, this
+list is the contract for the apps and the admin panel.
+
+## Conventions
+
+**Success**
+
+```json
+{ "success": true, "message": "…", "data": {}, "meta": {}, "error": null }
+```
+
+**Error**
+
+```json
+{ "success": false, "message": "…", "data": null,
+  "error": { "code": "VALIDATION_ERROR", "message": "…", "fields": [{ "field": "phone", "message": "…" }] } }
+```
+
+Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
+`NOT_FOUND` (404), `CONFLICT` (409), `NOT_READY` (409, with `fields` listing what is missing),
+`TOO_MANY_REQUESTS` (429), `INTERNAL_ERROR` (500).
+
+- Unknown body fields are rejected (400).
+- Lists take `page` (default 1) and `pageSize` (default 20, max 100), and return
+  `meta: { page, pageSize, total, totalPages }`.
+- Phones are accepted as `9876543210`, `09876543210` or `+91 98765 43210`, and returned as `+919876543210`.
+- Ids are UUIDs. A malformed id in the path is a 404.
+
+## Authentication
+
+Send `Authorization: Bearer <accessToken>`.
+
+Sign-in returns:
+
+```json
+{ "user": { "id", "name", "email", "phone", "role", "isActive", "phoneVerified", "lastLoginAt", "createdAt" },
+  "tokenType": "Bearer", "accessToken": "…", "expiresIn": 900, "refreshToken": "…" }
+```
+
+- The access token lasts `ACCESS_TOKEN_TTL` (default 15 minutes). When a call
+  returns 401, call `POST /auth/refresh` once with the refresh token, store **both**
+  new tokens, and retry. If refresh fails, send the user to sign-in.
+- The refresh token lasts `REFRESH_TOKEN_DAYS` (default 30) and works **once**.
+  Refresh one request at a time: an old refresh token used again ends the session.
+- Sign-out, password change, suspension or deactivation stop tokens at once.
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| POST | `/auth/register/customer` | public | `{name, phone, email?, password}` → signed in (201). |
+| POST | `/auth/register/vendor` | public | `{name, phone, email?, password, businessName, gstin?}` → pending, no tokens. |
+| POST | `/auth/register/rider` | public | `{name, phone, email?, password, serviceAreaId, vehicleType, vehicleNumber?}` → pending. `vehicleType`: bicycle, motorcycle, scooter, e_rickshaw, on_foot, other. |
+| POST | `/auth/login` | public | `{phone \| email, password, app}`; `app`: customer, vendor, rider. |
+| POST | `/admin/login` | public | `{phone \| email, password}`; Super Admin only. |
+| POST | `/auth/refresh` | public | `{refreshToken}` → new `accessToken` and `refreshToken`. |
+| POST | `/auth/logout` | signed in | Ends this session. |
+| POST | `/auth/logout-all` | signed in | Ends every session. |
+| GET | `/auth/sessions` | signed in | Signed-in devices; `isCurrent` marks this one. |
+| DELETE | `/auth/sessions/:id` | signed in | Sign out one device. |
+| GET | `/auth/me` | signed in | Profile, plus `vendor` or `deliveryPartner` when relevant. |
+| PATCH | `/auth/me` | signed in | `{name?, email?}`. |
+| POST | `/auth/password/change` | signed in | `{currentPassword, newPassword}`; other devices signed out. |
+| POST | `/auth/otp/request` | public | `{phone, purpose}`; purpose: login, password_reset. Same answer for unknown numbers. |
+| POST | `/auth/otp/login` | public | `{phone, code, app}`. |
+| POST | `/auth/password/reset` | public | `{phone, code, newPassword}`; all devices signed out. |
+| POST | `/auth/phone/verify/request` | signed in | Sends a code to the user's phone. |
+| POST | `/auth/phone/verify` | signed in | `{code}`. |
+
+OTP endpoints answer **503 `OTP_DISABLED`** while `OTP_PROVIDER=disabled` (no SMS
+provider chosen yet, D-020). Passwords: 8–72 bytes.
+
+Sign-in errors after a correct password: `WRONG_APP`, `ACCOUNT_PENDING`,
+`ACCOUNT_REJECTED`, `ACCOUNT_SUSPENDED`, `ACCOUNT_DISABLED` (all 403).
+Wrong password or unknown account: `INVALID_CREDENTIALS` (401).
+
+## Public (customer app)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/service-areas` | Live towns with their active zones. |
+| GET | `/stores?zoneId=` or `?serviceAreaId=` | Active stores and hubs; `isAcceptingOrders`, `isOpenNow`. |
+| GET | `/categories` | Active categories. |
+
+## Vendor app (role `vendor`)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/vendor/stores` | The vendor's own stores. |
+| PATCH | `/vendor/stores/:id/accepting` | `{isAcceptingOrders}`; only for an active store of an active vendor. |
+
+## Rider app (role `delivery_partner`)
+
+| Method | Path | Notes |
+|---|---|---|
+| PATCH | `/delivery/availability` | `{isOnline}`. |
+| GET | `/delivery/assigned` | Placeholder until Phase 6. |
+
+## Admin panel (role `super_admin`, all under `/admin`)
+
+Every change is written to the audit log.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/admin/me` | The signed-in admin. |
+| GET | `/admin/dashboard` | Counts, including `pendingVendors`, `pendingRiders`, `pendingStores` (waiting for an admin). |
+| GET | `/admin/service-areas` | All towns with zone and store counts. |
+| POST | `/admin/service-areas` | `{name, state}`; created off. |
+| GET | `/admin/service-areas/:id` | With `zones`. |
+| PATCH | `/admin/service-areas/:id` | `{name?, state?, isActive?}`; going live needs an active zone. |
+| POST | `/admin/service-areas/:id/zones` | `{name, zoneType: town\|village, deliveryMode?, pincode?}`. |
+| GET | `/admin/zones` | Every zone with `serviceAreaName`. `?serviceAreaId&zoneType&isActive&search&page&pageSize`. |
+| GET | `/admin/zones/:zoneId` | |
+| PATCH | `/admin/zones/:zoneId` | `{name?, zoneType?, deliveryMode?, pincode?, isActive?}`. |
+| GET | `/admin/vendors` | `?status&search&page&pageSize`. |
+| POST | `/admin/vendors` | `{businessName, ownerName, phone, email?, gstin?, userId?}`. |
+| GET | `/admin/vendors/:id` | With `stores`. |
+| PATCH | `/admin/vendors/:id` | Same fields, all optional. |
+| POST | `/admin/vendors/:id/status` | `{status, reason?}`; reason needed for suspended/rejected. |
+| GET | `/admin/stores` | `?sourceType&status&serviceAreaId&vendorId&search&page&pageSize`. Rows carry `zoneNames` and `openDays`. |
+| POST | `/admin/stores` | `{sourceType: hub\|partner_store, vendorId?, serviceAreaId, name, phone?, addressLine, latitude?, longitude?}`. |
+| GET | `/admin/stores/:id` | With `zones` and `hours`. |
+| PATCH | `/admin/stores/:id` | `{name?, phone?, addressLine?, latitude?, longitude?}`. |
+| PUT | `/admin/stores/:id/zones` | `{zoneIds: []}`. |
+| PUT | `/admin/stores/:id/hours` | `{hours: [{dayOfWeek 0-6, opensAt "HH:MM", closesAt "HH:MM"}]}`. |
+| POST | `/admin/stores/:id/status` | `{status, reason?}`; going live returns `NOT_READY` with what is missing. |
+| PATCH | `/admin/stores/:id/accepting` | `{isAcceptingOrders}`. |
+| GET | `/admin/delivery-partners` | `?status&serviceAreaId&isOnline&search&page&pageSize`. |
+| GET | `/admin/delivery-partners/:id` | |
+| PATCH | `/admin/delivery-partners/:id` | `{serviceAreaId?, vehicleType?, vehicleNumber?}`. |
+| POST | `/admin/delivery-partners/:id/status` | `{status, reason?}`. |
+| GET | `/admin/users` | `?role&isActive&search&page&pageSize`. |
+| GET | `/admin/users/:id` | |
+| POST | `/admin/users/:id/status` | `{isActive, reason?}`; customers and staff only, never yourself. |
+| POST | `/admin/users/:id/sessions/revoke` | Sign a user out everywhere. |
+| POST | `/admin/users/staff` | `{name, phone, email?, password}` → new Super Admin. |
+| GET | `/admin/audit-logs` | `?entityType&entityId&actorId&page&pageSize`. |
+| POST | `/categories` | `{name}`. |

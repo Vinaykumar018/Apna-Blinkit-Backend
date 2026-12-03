@@ -1,6 +1,6 @@
 const express = require("express");
 const controller = require("./serviceArea.controller");
-const { body, idParam } = require("../../utils/schema");
+const { body, query, idParam, pagination } = require("../../utils/schema");
 
 const ZONE_TYPES = ["town", "village"];
 const DELIVERY_MODES = ["on_demand", "scheduled"];
@@ -36,6 +36,18 @@ adminRouter.post("/:id/zones", idParam("id"), body(createZoneFields), controller
 
 // Admin: mounted at /api/v1/admin/zones.
 const zoneAdminRouter = express.Router();
+zoneAdminRouter.get(
+  "/",
+  query({
+    serviceAreaId: { type: "uuid" },
+    zoneType: { type: "enum", values: ZONE_TYPES },
+    isActive: { type: "boolean" },
+    search: { type: "string", max: 100 },
+    ...pagination,
+  }),
+  controller.listZones
+);
+zoneAdminRouter.get("/:zoneId", idParam("zoneId"), controller.getZone);
 zoneAdminRouter.patch("/:zoneId", idParam("zoneId"), body(zoneFields, { partial: true }), controller.updateZone);
 
 module.exports = { publicRouter, adminRouter, zoneAdminRouter };

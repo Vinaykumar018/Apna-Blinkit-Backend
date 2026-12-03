@@ -1,0 +1,118 @@
+# Backend Work Tracker
+
+Pick up work from here. Each task follows the phase plan in
+`../docs/07_CLAUDE_CODE/03_PHASED_IMPLEMENTATION_PLAN.md` (admin repo) and the
+rules in the project docs. Update this file in the same commit as the work.
+
+**Status:** ✅ done · 🟡 in progress · ⬜ not started · ⛔ blocked (needs a business decision)
+
+**Branch:** `feat/docs-alignment` · **Last updated:** 2026-12-03
+
+## How to run
+
+```powershell
+npm install
+npm run migrate          # apply database migrations (npm run migrate:status to check)
+npm run seed             # Super Admin, default categories, starting towns (needs ADMIN_PASSWORD)
+npm run dev              # start the API
+npm test                 # unit tests, no database needed
+$env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rolled back afterwards
+```
+
+- Never point `test:db` or `migrate` at production by accident: check `DATABASE_URL` first.
+- Never edit a migration that has been applied anywhere. Add a new numbered file.
+
+## Decisions already made
+
+| Topic | Decision |
+|---|---|
+| Fulfilment model | Hybrid: platform hubs + partner stores, in one `stores` table (`source_type`). |
+| Ids | UUID everywhere. |
+| Response format | `{ success, message, data, meta, error }`; errors carry `error.code` and `error.fields`. |
+| Roles | `customer`, `vendor`, `delivery_partner`, `super_admin`. The role is read from the database on every request. |
+| Admin APIs | Under `/api/v1/admin/...`, Super Admin only, every change written to `audit_logs`. |
+| Phone format | Stored as `+91XXXXXXXXXX`. |
+| Sessions | 15-minute access token + 30-day single-use refresh token; see [`docs/API.md`](API.md). |
+| Tests against a DB | Run inside one transaction that is rolled back (`test-support/db.js`). |
+
+## Phase 0 — Foundation
+
+| Status | Task | Notes |
+|---|---|---|
+| ✅ | Env validation, safe defaults | `src/config/env.js`; server and seeder stop on bad config. |
+| ✅ | Error handling and response envelope | `src/middlewares/error.middleware.js`, `src/utils/apiResponse.js`. |
+| ✅ | SQL migrations | `src/database/migrate.js`, files in `src/database/migrations/`. |
+| ✅ | Request validation helper | `src/utils/schema.js` (rejects unknown fields). |
+| ✅ | Test setup | `test/api.test.js` (no DB), `test/*.db.test.js` (real DB, rolled back). |
+| ⬜ | Request ids and structured logger | Docs: "Add request IDs for tracing". |
+| ⬜ | OpenAPI spec | Docs require one before client integration. [`docs/API.md`](API.md) is the interim contract. |
+| ⬜ | CI pipeline | Run `npm test` on every push. |
+| ⬜ | DB TLS certificate check | `src/config/db.js` uses `rejectUnauthorized: false`; needs Supabase CA file. |
+
+## Phase 1 — Identity and operational foundations
+
+| Status | Task | Notes |
+|---|---|---|
+| ✅ | Role checks and ownership on existing routes | `requireRoles(...)` in `src/middlewares/auth.middleware.js`. |
+| ✅ | Phase 1 schema | Migration `001_phase1_foundation.sql`. |
+| ✅ | Service areas and zones (admin + public) | `src/modules/serviceArea/`. |
+| ✅ | Vendors with approval / suspension | `src/modules/vendor/`. |
+| ✅ | Stores and hubs: zones, hours, status, order intake | `src/modules/store/`. |
+| ✅ | Audit log | `src/modules/audit/`, `GET /admin/audit-logs`. |
+| ✅ | Full sign-in flow for all user types | See "Auth" below. |
+| ⬜ | Customer addresses | Table exists (`customer_addresses`); APIs not built. **Next task.** |
+
+### Auth
+
+| Status | Task | Notes |
+|---|---|---|
+| ✅ | Sessions with refresh tokens, logout, revocation | Migration `002_auth_sessions_and_riders.sql`, `src/modules/auth/session.service.js`. Refresh tokens rotate; reuse ends the session. |
+| ✅ | Registration: customer, vendor (with business details), rider (with vehicle and town) | `POST /auth/register/{customer,vendor,rider}`. Vendors and riders start pending. |
+| ✅ | Login per app (customer / vendor / rider / admin) with clear pending/suspended messages | `POST /auth/login` with `app`; `POST /admin/login`. |
+| ✅ | Profile, change password, list and sign out devices | `/auth/me`, `/auth/password/change`, `/auth/sessions`. |
+| ✅ | OTP: login, password reset, phone verification | `src/modules/auth/otp.service.js`. Ships disabled (⛔ D-020). Add the SMS provider there once chosen. |
+| ✅ | Rider approval (admin) and rider online/offline | `src/modules/rider/`, `/admin/delivery-partners`, `PATCH /delivery/availability`. |
+| ✅ | Admin user management and creating staff | `src/modules/user/`, `/admin/users`. |
+| ✅ | Vendor app: own stores, pause/resume own store | `/vendor/stores`. |
+| ⬜ | Real SMS provider | Blocked on D-020. |
+| ⬜ | Finer staff roles (operations, support, finance) | Only `super_admin` exists; docs' "Staff & Roles" needs a permission model. |
+
+## Admin panel connection
+
+| Status | Task | Notes |
+|---|---|---|
+| ✅ | Sign-in, token refresh, sign-out, change password | Panel `src/lib/http.ts` (refresh once on 401, shared between parallel calls), `src/lib/api.ts`. |
+| ✅ | Live screens: dashboard, towns + zones, vendors, stores/hubs (zones, hours, go-live, pause), riders (approve), customers (block), staff (add), audit log | Mapping per screen in panel `src/lib/live.ts`. Other screens show sample data with a notice. |
+| ✅ | Backend additions for the panel | `GET /admin/zones`, `GET /admin/zones/:id`, store `zoneNames`/`openDays`, dashboard pending counts. |
+| ⬜ | Edit / disable staff from the panel | Needs finer staff roles first (see Auth). Disable works today through `POST /admin/users/:id/status`. |
+| ⬜ | Panel password reset | Waits for the SMS provider (⛔ D-020); the panel says so. |
+| ⬜ | Remaining panel screens | Switch each to live in `src/lib/live.ts` as its backend phase lands (orders, catalogue, inventory, payments …). |
+
+## Phase 2 — Catalogue and inventory (after customer addresses)
+
+| Status | Task | Notes |
+|---|---|---|
+| ⬜ | Product master and variants (admin) | Replace placeholder `src/modules/product/`. Money in paise (integer). |
+| ⬜ | Product images | Needs a storage choice. |
+| ⬜ | Store listings (price, availability per store/hub) | One listing = one product variant at one store. |
+| ⬜ | Inventory balances and stock movements | Per store and variant. |
+| ⬜ | Stock reservations | Atomic; stock must never go negative (docs 03_DATABASE_DESIGN §4). Concurrency test required. |
+| ⬜ | Category tree admin (update, reorder, deactivate) | Create exists; parents supported in schema. |
+
+## Phase 3 onwards
+
+| Status | Phase | Notes |
+|---|---|---|
+| ⬜ | 3 Customer commerce: catalogue, search, cart, checkout quote, orders | One store per order (D-003). Placeholder `cart`/`order` modules to replace. |
+| ⬜ | 4 Vendor operations: order queue, accept/reject, ready | Response window pending (⛔). |
+| ⬜ | 5 Payments | Provider pending (⛔ D-019). |
+| ⬜ | 6 Delivery: dispatch, assignments, proof | Placeholder `delivery` module to replace. |
+| ⬜ | 7 Admin finance: COD, ledgers, settlements, support, reports | Commission, payout, COD rules pending (⛔ D-012, D-015, D-017). |
+| ⬜ | 8 Pilot readiness | Security review, backups, load test. |
+
+## Open business decisions that block code
+
+D-012 commission · D-013 delivery fee · D-014 minimum order · D-015 payout cycle ·
+D-016 rider earnings · D-017 COD policy · D-018 cancellation/refund · D-019 payment
+provider · D-020 OTP/SMS provider · D-021 village schedule. Until decided, code uses
+configuration with a safe disabled default and never hard-codes a value.
