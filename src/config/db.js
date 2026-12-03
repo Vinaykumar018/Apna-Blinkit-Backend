@@ -27,6 +27,30 @@ async function query(text, params) {
 }
 
 /**
+ * Run `fn(client)` inside one transaction: COMMIT if it resolves, ROLLBACK if
+ * it throws. Use the client it is given for every query that must be atomic.
+ */
+async function withTransaction(fn) {
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** Tests only: route every query through a given pool-like object. */
+function setPoolForTests(testPool) {
+  pool = testPool;
+}
+
+/**
  * Verify PostgreSQL connection on server startup.
  */
 async function connectDB() {
@@ -39,4 +63,4 @@ async function connectDB() {
   };
 }
 
-module.exports = { getPool, query, connectDB };
+module.exports = { getPool, query, withTransaction, connectDB, setPoolForTests };

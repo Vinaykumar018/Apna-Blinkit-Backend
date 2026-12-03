@@ -9,7 +9,8 @@
     "migrate": "node src/database/migrate.js",
     "migrate:status": "node src/database/migrate.js status",
     "seed": "node src/seeders/index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:db": "node --test --test-concurrency=1 test/phase1.db.test.js"
   },
   "keywords": [],
   "author": "",
