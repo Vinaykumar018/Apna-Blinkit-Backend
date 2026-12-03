@@ -82,6 +82,20 @@ Wrong password or unknown account: `INVALID_CREDENTIALS` (401).
 | GET | `/stores?zoneId=` or `?serviceAreaId=` | Active stores and hubs; `isAcceptingOrders`, `isOpenNow`. |
 | GET | `/categories` | Active categories. |
 
+## Customer app (role `customer`)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/customer/addresses` | Own addresses, default first. Each has `zoneName`, `serviceAreaName`, `deliveryMode`, `isServiceable`. |
+| POST | `/customer/addresses` | `{addressLine, zoneId, label?, recipientName?, phone?, landmark?, latitude?, longitude?, isDefault?}`. Name and phone default to the customer's. The first address is the default. Up to 20. |
+| GET | `/customer/addresses/:id` | |
+| PATCH | `/customer/addresses/:id` | Same fields, all optional. |
+| POST | `/customer/addresses/:id/default` | Make this the default. |
+| DELETE | `/customer/addresses/:id` | Deleting the default makes the newest one the default. |
+
+`zoneId` comes from `GET /service-areas`. A zone or town that is switched off is
+refused with **409 `NOT_SERVICEABLE`**; an unknown zone is a 400.
+
 ## Vendor app (role `vendor`)
 
 | Method | Path | Notes |
@@ -133,6 +147,7 @@ Every change is written to the audit log.
 | GET | `/admin/users/:id` | |
 | POST | `/admin/users/:id/status` | `{isActive, reason?}`; customers and staff only, never yourself. |
 | POST | `/admin/users/:id/sessions/revoke` | Sign a user out everywhere. |
+| GET | `/admin/users/:id/addresses` | A customer's saved addresses, for support. |
 | POST | `/admin/users/staff` | `{name, phone, email?, password}` → new Super Admin. |
 | GET | `/admin/audit-logs` | `?entityType&entityId&actorId&page&pageSize`. |
 | POST | `/categories` | `{name}`. |

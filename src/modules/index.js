@@ -9,6 +9,7 @@ const store = require("./store/store.router");
 const auditRouter = require("./audit/audit.router");
 const rider = require("./rider/rider.router");
 const user = require("./user/user.router");
+const address = require("./address/address.router");
 const { requireRoles } = require("../middlewares/auth.middleware");
 const cartRouter = require("./cart/cart.router");
 const orderRouter = require("./order/order.router");
@@ -35,6 +36,9 @@ router.use("/admin/audit-logs", superAdminOnly(auditRouter));
 router.use("/admin/delivery-partners", superAdminOnly(rider.adminRouter));
 router.use("/admin/users", superAdminOnly(user.adminRouter));
 router.use("/admin", adminRouter);
+
+// Customer app.
+router.use("/customer/addresses", requireRoles("customer"), address.customerRouter);
 
 // Vendor app.
 router.use("/vendor/stores", requireRoles("vendor"), store.vendorRouter);

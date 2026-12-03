@@ -60,7 +60,8 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ✅ | Stores and hubs: zones, hours, status, order intake | `src/modules/store/`. |
 | ✅ | Audit log | `src/modules/audit/`, `GET /admin/audit-logs`. |
 | ✅ | Full sign-in flow for all user types | See "Auth" below. |
-| ⬜ | Customer addresses | Table exists (`customer_addresses`); APIs not built. **Next task.** |
+| ✅ | Customer addresses | `src/modules/address/`, `/customer/addresses`. Only served zones accepted (`NOT_SERVICEABLE`); one default; support view `GET /admin/users/:id/addresses`. |
+| ⬜ | Address map pin / auto-detect zone from location | Customer picks the zone today. Needs zone boundaries (polygons or PIN codes) first. |
 
 ### Auth
 
@@ -88,11 +89,11 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ⬜ | Panel password reset | Waits for the SMS provider (⛔ D-020); the panel says so. |
 | ⬜ | Remaining panel screens | Switch each to live in `src/lib/live.ts` as its backend phase lands (orders, catalogue, inventory, payments …). |
 
-## Phase 2 — Catalogue and inventory (after customer addresses)
+## Phase 2 — Catalogue and inventory (**next**)
 
 | Status | Task | Notes |
 |---|---|---|
-| ⬜ | Product master and variants (admin) | Replace placeholder `src/modules/product/`. Money in paise (integer). |
+| ⬜ | Product master and variants (admin) — **next task** | Replace placeholder `src/modules/product/`. Money in paise (integer). |
 | ⬜ | Product images | Needs a storage choice. |
 | ⬜ | Store listings (price, availability per store/hub) | One listing = one product variant at one store. |
 | ⬜ | Inventory balances and stock movements | Per store and variant. |
