@@ -1,13 +1,24 @@
 const express = require("express");
-const categoryController = require("./category.controller");
-const { validateCreateCategory } = require("./category.validation");
-const { requireRoles } = require("../../middlewares/auth.middleware");
+const controller = require("./category.controller");
+const { body, idParam } = require("../../utils/schema");
 
-const router = express.Router();
+const fields = {
+  name: { type: "string", required: true, max: 100 },
+  parentId: { type: "uuid", nullable: true },
+  sortOrder: { type: "number", integer: true, min: 0, max: 100000 },
+  isActive: { type: "boolean" },
+};
+const { isActive: _ignored, ...createFields } = fields;
 
-router.get("/health", categoryController.health);
-router.get("/", categoryController.list);
-// Categories are part of the central catalogue, which only the Super Admin edits.
-router.post("/", requireRoles("super_admin"), validateCreateCategory, categoryController.create);
+// Public: GET /api/v1/categories (active ones, for the apps).
+const publicRouter = express.Router();
+publicRouter.get("/", controller.listPublic);
 
-module.exports = router;
+// Admin: mounted at /api/v1/admin/categories behind the Super Admin check (D-022).
+const adminRouter = express.Router();
+adminRouter.get("/", controller.list);
+adminRouter.post("/", body(createFields), controller.create);
+adminRouter.get("/:id", idParam("id"), controller.getById);
+adminRouter.patch("/:id", idParam("id"), body(fields, { partial: true }), controller.update);
+
+module.exports = { publicRouter, adminRouter };

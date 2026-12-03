@@ -84,6 +84,7 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 |---|---|---|
 | ✅ | Sign-in, token refresh, sign-out, change password | Panel `src/lib/http.ts` (refresh once on 401, shared between parallel calls), `src/lib/api.ts`. |
 | ✅ | Live screens: dashboard, towns + zones, vendors, stores/hubs (zones, hours, go-live, pause), riders (approve), customers (block), staff (add), audit log | Mapping per screen in panel `src/lib/live.ts`. Other screens show sample data with a notice. |
+| ✅ | Catalogue screen: products, pack sizes, go live / hide, categories tab | Panel `catalogue/`, `components/Variants.tsx`, `components/Categories.tsx`. Store listings tab still sample data. |
 | ✅ | Backend additions for the panel | `GET /admin/zones`, `GET /admin/zones/:id`, store `zoneNames`/`openDays`, dashboard pending counts. |
 | ⬜ | Edit / disable staff from the panel | Needs finer staff roles first (see Auth). Disable works today through `POST /admin/users/:id/status`. |
 | ⬜ | Panel password reset | Waits for the SMS provider (⛔ D-020); the panel says so. |
@@ -93,12 +94,13 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 
 | Status | Task | Notes |
 |---|---|---|
-| ⬜ | Product master and variants (admin) — **next task** | Replace placeholder `src/modules/product/`. Money in paise (integer). |
-| ⬜ | Product images | Needs a storage choice. |
-| ⬜ | Store listings (price, availability per store/hub) | One listing = one product variant at one store. |
+| ✅ | Product master and variants (admin) | Migration `003_catalogue.sql`, `src/modules/product/`. Products start hidden; going live needs an active pack size and category (`NOT_READY`). SKUs made when not given. No price or stock on products (D-022). |
+| ⬜ | Product images | Needs a storage choice (e.g. Supabase Storage or S3). |
+| ⬜ | Store listings (price, availability per store/hub) — **next task** | One listing = one product variant at one store. Money in paise (integer). |
 | ⬜ | Inventory balances and stock movements | Per store and variant. |
 | ⬜ | Stock reservations | Atomic; stock must never go negative (docs 03_DATABASE_DESIGN §4). Concurrency test required. |
-| ⬜ | Category tree admin (update, reorder, deactivate) | Create exists; parents supported in schema. |
+| ✅ | Category tree admin (create, rename, move, reorder, switch off) | `src/modules/category/`, `/admin/categories`. Two levels; cannot switch off while it has active products or subcategories. |
+| ⬜ | Customer catalogue (`/products` with store prices) | Phase 3; the old placeholder `/products` route is removed. |
 
 ## Phase 3 onwards
 

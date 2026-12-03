@@ -89,7 +89,14 @@ riderRepository.setOnline = async (userId, isOnline) => {
   lastOnline = isOnline;
   return true;
 };
-categoryRepository.createCategory = async ({ name }) => ({ id: 7, name, slug: name.toLowerCase() });
+const categoryNames = {};
+categoryRepository.slugTaken = async () => false;
+categoryRepository.create = async ({ name }) => {
+  const id = "00000000-0000-4000-8000-000000000007";
+  categoryNames[id] = name;
+  return id;
+};
+categoryRepository.findById = async (id) => (categoryNames[id] ? { id, name: categoryNames[id], parentId: null } : null);
 orderRepository.listOrders = async (filters) => {
   lastOrderFilters = filters;
   return { items: [], filters };
@@ -142,14 +149,14 @@ test("malformed JSON returns 400, not 500", async () => {
 });
 
 test("unexpected errors hide internal details", async () => {
-  const original = categoryRepository.createCategory;
-  categoryRepository.createCategory = async () => {
+  const original = categoryRepository.create;
+  categoryRepository.create = async () => {
     throw new Error('relation "categories" does not exist');
   };
   const originalLog = console.error;
   console.error = () => {};
   try {
-    const { status, body } = await call("POST", "/api/v1/categories", {
+    const { status, body } = await call("POST", "/api/v1/admin/categories", {
       token: admin,
       body: { name: "Snacks" },
     });
@@ -157,7 +164,7 @@ test("unexpected errors hide internal details", async () => {
     assert.equal(body.error.code, "INTERNAL_ERROR");
     assert.doesNotMatch(JSON.stringify(body), /relation|categories" does not exist|stack/);
   } finally {
-    categoryRepository.createCategory = original;
+    categoryRepository.create = original;
     console.error = originalLog;
   }
 });
@@ -166,8 +173,8 @@ test("unexpected errors hide internal details", async () => {
 
 test("protected routes reject requests without a token", async () => {
   for (const [method, path] of [
-    ["POST", "/api/v1/categories"],
-    ["POST", "/api/v1/products"],
+    ["POST", "/api/v1/admin/categories"],
+    ["POST", "/api/v1/admin/products"],
     ["GET", "/api/v1/admin/vendors"],
     ["POST", "/api/v1/admin/vendors"],
     ["GET", "/api/v1/admin/stores"],
@@ -207,7 +214,7 @@ test("a deactivated account cannot use an old token", async () => {
 test("the role comes from the database, not from the token", async () => {
   // A customer who edits their token to claim super_admin is still a customer.
   const claimsAdmin = tokenFor(2, "super_admin");
-  const { status } = await call("POST", "/api/v1/categories", {
+  const { status } = await call("POST", "/api/v1/admin/categories", {
     token: claimsAdmin,
     body: { name: "Snacks" },
   });
@@ -218,8 +225,8 @@ test("the role comes from the database, not from the token", async () => {
 
 test("only the Super Admin can change the catalogue, vendors and order status", async () => {
   for (const [method, path, body] of [
-    ["POST", "/api/v1/categories", { name: "Snacks" }],
-    ["POST", "/api/v1/products", { name: "Milk", price: 56 }],
+    ["POST", "/api/v1/admin/categories", { name: "Snacks" }],
+    ["POST", "/api/v1/admin/products", { name: "Milk" }],
     ["POST", "/api/v1/admin/vendors", { businessName: "A", ownerName: "B", phone: "9000000000" }],
     ["POST", "/api/v1/admin/stores", {}],
     ["POST", "/api/v1/admin/service-areas", { name: "X", state: "Y" }],
@@ -229,7 +236,7 @@ test("only the Super Admin can change the catalogue, vendors and order status", 
     assert.equal(status, 403, `customer must not ${method} ${path}`);
   }
 
-  const { status, body } = await call("POST", "/api/v1/categories", {
+  const { status, body } = await call("POST", "/api/v1/admin/categories", {
     token: admin,
     body: { name: "Snacks" },
   });
@@ -451,19 +458,19 @@ test("the public store list needs a town or zone", async () => {
 // ---------------------------------------------------------------- database
 
 test("a duplicate record returns 409, not 500", async () => {
-  const original = categoryRepository.createCategory;
-  categoryRepository.createCategory = async () => {
+  const original = categoryRepository.create;
+  categoryRepository.create = async () => {
     throw Object.assign(new Error('duplicate key value violates "categories_slug_key"'), { code: "23505" });
   };
   try {
-    const { status, body } = await call("POST", "/api/v1/categories", {
+    const { status, body } = await call("POST", "/api/v1/admin/categories", {
       token: admin,
       body: { name: "Dairy" },
     });
     assert.equal(status, 409);
     assert.doesNotMatch(body.message, /categories_slug_key/);
   } finally {
-    categoryRepository.createCategory = original;
+    categoryRepository.create = original;
   }
 });
 

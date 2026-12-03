@@ -80,7 +80,7 @@ Wrong password or unknown account: `INVALID_CREDENTIALS` (401).
 |---|---|---|
 | GET | `/service-areas` | Live towns with their active zones. |
 | GET | `/stores?zoneId=` or `?serviceAreaId=` | Active stores and hubs; `isAcceptingOrders`, `isOpenNow`. |
-| GET | `/categories` | Active categories. |
+| GET | `/categories` | Active categories (`parentId` set for subcategories). |
 
 ## Customer app (role `customer`)
 
@@ -150,4 +150,14 @@ Every change is written to the audit log.
 | GET | `/admin/users/:id/addresses` | A customer's saved addresses, for support. |
 | POST | `/admin/users/staff` | `{name, phone, email?, password}` → new Super Admin. |
 | GET | `/admin/audit-logs` | `?entityType&entityId&actorId&page&pageSize`. |
-| POST | `/categories` | `{name}`. |
+| GET | `/admin/categories` | Whole tree with `parentName`, `productCount`, `activeProductCount`. |
+| POST | `/admin/categories` | `{name, parentId?, sortOrder?}`. Two levels only. |
+| GET | `/admin/categories/:id` | |
+| PATCH | `/admin/categories/:id` | `{name?, parentId?, sortOrder?, isActive?}`. Switching off needs no active products or subcategories (`NOT_READY`). |
+| GET | `/admin/products` | `?search&categoryId&isActive&page&pageSize`. Search covers name, brand, search words, SKU, barcode; a parent category includes its subcategories. Rows carry `categoryName`, `variantNames`, `activeVariantCount`. |
+| POST | `/admin/products` | `{categoryId, name, brand?, description?, searchAliases?: [], hsnCode?, isRestricted?, variants?: [variant]}`. Created hidden. No price here: prices are per store listing. |
+| GET | `/admin/products/:id` | With `variants`. |
+| PATCH | `/admin/products/:id` | Same fields, all optional (no `variants`). |
+| POST | `/admin/products/:id/status` | `{isActive, reason?}`. Going live returns `NOT_READY` without an active pack size or active category. |
+| POST | `/admin/products/:id/variants` | variant = `{baseUnit: g\|kg\|ml\|l\|piece\|pack\|dozen\|bunch, unitQuantity, name?, sku?, barcode?, sortOrder?}`. Name defaults to "500 g"; SKU is generated when left out. |
+| PATCH | `/admin/variants/:variantId` | Same fields plus `isActive`; a live product keeps at least one active pack size. |

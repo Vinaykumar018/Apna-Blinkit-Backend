@@ -1,8 +1,8 @@
 const express = require("express");
 const authRouter = require("./auth/auth.router");
 const adminRouter = require("./admin/admin.router");
-const categoryRouter = require("./category/category.router");
-const productRouter = require("./product/product.router");
+const category = require("./category/category.router");
+const product = require("./product/product.router");
 const serviceArea = require("./serviceArea/serviceArea.router");
 const vendor = require("./vendor/vendor.router");
 const store = require("./store/store.router");
@@ -35,6 +35,9 @@ router.use("/admin/stores", superAdminOnly(store.adminRouter));
 router.use("/admin/audit-logs", superAdminOnly(auditRouter));
 router.use("/admin/delivery-partners", superAdminOnly(rider.adminRouter));
 router.use("/admin/users", superAdminOnly(user.adminRouter));
+router.use("/admin/categories", superAdminOnly(category.adminRouter));
+router.use("/admin/products", superAdminOnly(product.adminRouter));
+router.use("/admin/variants", superAdminOnly(product.variantAdminRouter));
 router.use("/admin", adminRouter);
 
 // Customer app.
@@ -46,8 +49,8 @@ router.use("/vendor/stores", requireRoles("vendor"), store.vendorRouter);
 // Public reads for the customer app.
 router.use("/service-areas", serviceArea.publicRouter);
 router.use("/stores", store.publicRouter);
-router.use("/categories", categoryRouter);
-router.use("/products", productRouter);
+// The customer catalogue (products with store prices) arrives in Phase 3.
+router.use("/categories", category.publicRouter);
 router.use("/cart", cartRouter);
 router.use("/orders", orderRouter);
 router.use("/delivery", deliveryRouter);
