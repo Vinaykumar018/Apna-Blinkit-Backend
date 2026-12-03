@@ -3,18 +3,40 @@ const authRouter = require("./auth/auth.router");
 const adminRouter = require("./admin/admin.router");
 const categoryRouter = require("./category/category.router");
 const productRouter = require("./product/product.router");
-const vendorRouter = require("./vendor/vendor.router");
+const serviceArea = require("./serviceArea/serviceArea.router");
+const vendor = require("./vendor/vendor.router");
+const store = require("./store/store.router");
+const auditRouter = require("./audit/audit.router");
+const { requireRoles } = require("../middlewares/auth.middleware");
 const cartRouter = require("./cart/cart.router");
 const orderRouter = require("./order/order.router");
 const deliveryRouter = require("./delivery/delivery.router");
 
 const router = express.Router();
+const superAdmin = requireRoles("super_admin");
+
+/** Wrap a router so every request to it must come from a Super Admin. */
+function superAdminOnly(inner) {
+  const wrapped = express.Router();
+  wrapped.use(superAdmin, inner);
+  return wrapped;
+}
 
 router.use("/auth", authRouter);
+
+// Super Admin operations. Every route under these is checked here once.
+router.use("/admin/service-areas", superAdminOnly(serviceArea.adminRouter));
+router.use("/admin/zones", superAdminOnly(serviceArea.zoneAdminRouter));
+router.use("/admin/vendors", superAdminOnly(vendor.adminRouter));
+router.use("/admin/stores", superAdminOnly(store.adminRouter));
+router.use("/admin/audit-logs", superAdminOnly(auditRouter));
 router.use("/admin", adminRouter);
+
+// Public reads for the customer app.
+router.use("/service-areas", serviceArea.publicRouter);
+router.use("/stores", store.publicRouter);
 router.use("/categories", categoryRouter);
 router.use("/products", productRouter);
-router.use("/vendors", vendorRouter);
 router.use("/cart", cartRouter);
 router.use("/orders", orderRouter);
 router.use("/delivery", deliveryRouter);

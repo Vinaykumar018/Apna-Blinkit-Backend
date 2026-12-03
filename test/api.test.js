@@ -127,8 +127,13 @@ test("protected routes reject requests without a token", async () => {
   for (const [method, path] of [
     ["POST", "/api/v1/categories"],
     ["POST", "/api/v1/products"],
-    ["POST", "/api/v1/vendors"],
-    ["PATCH", "/api/v1/vendors/1/availability"],
+    ["GET", "/api/v1/admin/vendors"],
+    ["POST", "/api/v1/admin/vendors"],
+    ["GET", "/api/v1/admin/stores"],
+    ["POST", "/api/v1/admin/stores"],
+    ["GET", "/api/v1/admin/service-areas"],
+    ["PATCH", "/api/v1/admin/zones/00000000-0000-4000-8000-000000000000"],
+    ["GET", "/api/v1/admin/audit-logs"],
     ["GET", "/api/v1/cart"],
     ["GET", "/api/v1/orders"],
     ["PATCH", "/api/v1/orders/1/status"],
@@ -138,6 +143,13 @@ test("protected routes reject requests without a token", async () => {
     const { status } = await call(method, path, method === "GET" ? {} : { body: {} });
     assert.equal(status, 401, `${method} ${path} should need a token`);
   }
+});
+
+test("admin sign-in stays open while admin operations need a token", async () => {
+  assert.equal((await call("GET", "/api/v1/admin/health")).status, 200);
+  const login = await call("POST", "/api/v1/admin/login", { body: { email: "nobody@test.local", password: "x" } });
+  assert.equal(login.status, 401);
+  assert.equal(login.body.message, "Invalid credentials");
 });
 
 test("a token signed with another secret is rejected", async () => {
@@ -167,8 +179,9 @@ test("only the Super Admin can change the catalogue, vendors and order status", 
   for (const [method, path, body] of [
     ["POST", "/api/v1/categories", { name: "Snacks" }],
     ["POST", "/api/v1/products", { name: "Milk", price: 56 }],
-    ["POST", "/api/v1/vendors", { shopName: "A", ownerName: "B", phone: "1", town: "Bilhaur" }],
-    ["PATCH", "/api/v1/vendors/1/availability", { isOpen: true }],
+    ["POST", "/api/v1/admin/vendors", { businessName: "A", ownerName: "B", phone: "9000000000" }],
+    ["POST", "/api/v1/admin/stores", {}],
+    ["POST", "/api/v1/admin/service-areas", { name: "X", state: "Y" }],
     ["PATCH", "/api/v1/orders/1/status", { status: "accepted" }],
   ]) {
     const { status } = await call(method, path, { token: customer, body });
@@ -301,6 +314,43 @@ test("repeated sign-in attempts are rate limited", async () => {
   }
   assert.equal(last.status, 429);
   assert.equal(last.body.error.code, "TOO_MANY_REQUESTS");
+});
+
+// ---------------------------------------------------------------- validation
+
+test("request bodies are checked before anything is saved", async () => {
+  const missing = await call("POST", "/api/v1/admin/vendors", { token: admin, body: { ownerName: "B" } });
+  assert.equal(missing.status, 400);
+  assert.equal(missing.body.error.code, "VALIDATION_ERROR");
+  assert.ok(missing.body.error.fields.some((f) => f.field === "businessName"));
+
+  const unknown = await call("POST", "/api/v1/admin/service-areas", {
+    token: admin,
+    body: { name: "Bilhaur", state: "UP", isActive: true },
+  });
+  assert.equal(unknown.status, 400, "a new service area cannot be created already switched on");
+
+  const badHours = await call("PUT", "/api/v1/admin/stores/00000000-0000-4000-8000-000000000000/hours", {
+    token: admin,
+    body: { hours: [{ dayOfWeek: 9, opensAt: "9am", closesAt: "18:00" }] },
+  });
+  assert.equal(badHours.status, 400);
+
+  const emptyPatch = await call("PATCH", "/api/v1/admin/vendors/00000000-0000-4000-8000-000000000000", {
+    token: admin,
+    body: {},
+  });
+  assert.equal(emptyPatch.status, 400);
+});
+
+test("ids that are not UUIDs are a 404", async () => {
+  assert.equal((await call("GET", "/api/v1/admin/stores/123", { token: admin })).status, 404);
+  assert.equal((await call("GET", "/api/v1/stores?zoneId=abc")).status, 400);
+});
+
+test("the public store list needs a town or zone", async () => {
+  const { status } = await call("GET", "/api/v1/stores");
+  assert.equal(status, 400);
 });
 
 // ---------------------------------------------------------------- database

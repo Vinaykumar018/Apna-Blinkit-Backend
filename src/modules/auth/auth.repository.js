@@ -18,10 +18,10 @@ async function findUserByIdentifier({ email, phone }) {
   return null;
 }
 
-async function findUserById(id) {
+async function findUserById(id, db = { query }) {
   // Tokens issued before the UUID migration carry numeric ids: no such user.
   if (!isUuid(id)) return null;
-  const result = await query("SELECT * FROM users WHERE id = $1 LIMIT 1", [id]);
+  const result = await db.query("SELECT * FROM users WHERE id = $1 LIMIT 1", [id]);
   return result.rows[0] || null;
 }
 
@@ -44,7 +44,13 @@ async function createUser({ name, email = null, phone, passwordHash, role, isAct
   return result.rows[0];
 }
 
+/** Turn sign-in on or off for an account (used when approving or suspending). */
+async function setUserActive(id, isActive, db = { query }) {
+  await db.query("UPDATE users SET is_active = $2 WHERE id = $1;", [id, isActive]);
+}
+
 module.exports = {
+  setUserActive,
   findUserByPhone,
   findUserByEmail,
   findUserByIdentifier,
