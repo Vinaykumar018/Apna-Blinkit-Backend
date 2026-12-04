@@ -220,6 +220,11 @@ test("stock balances and movements", async (t) => {
     const low = await admin("GET", `/admin/listings?lowStock=true&storeId=${ids.hub}`);
     assert.deepEqual(low.body.data.map((l) => l.id), [ids.hubListing]);
 
+    const inStock = await admin("GET", `/admin/listings?inStock=true&storeId=${ids.hub}`);
+    assert.equal(inStock.body.meta.total, 1);
+    const outOfStock = await admin("GET", `/admin/listings?inStock=false&storeId=${ids.hub}`);
+    assert.equal(outOfStock.body.meta.total, 0);
+
     const tracked = await admin("GET", `/admin/listings?stockMode=untracked&storeId=${ids.guptaStore}`);
     assert.deepEqual(tracked.body.data.map((l) => l.id), [ids.guptaListing]);
   });
@@ -237,6 +242,8 @@ test("stock balances and movements", async (t) => {
 
     const all = await admin("GET", `/admin/stock-movements?storeId=${ids.hub}&pageSize=1`);
     assert.equal(all.body.meta.total, history.body.meta.total);
+    const bill = await admin("GET", `/admin/stock-movements?search=${encodeURIComponent("Bill 42")}`);
+    assert.deepEqual(bill.body.data.map((m) => m.type), ["purchase_receipt"]);
 
     const log = await admin("GET", `/admin/audit-logs?entityType=stock_movement&entityId=${damage.body.data[0].id}`);
     assert.equal(log.body.data[0].action, "stock.damage");

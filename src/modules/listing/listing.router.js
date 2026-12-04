@@ -15,6 +15,8 @@ const listFilters = query({
   stockMode: { type: "enum", values: ["tracked", "untracked"] },
   // Tracked listings at or below their low-stock level.
   lowStock: { type: "boolean" },
+  // Tracked listings with (true) or without (false) free stock.
+  inStock: { type: "boolean" },
   ...pagination,
 });
 

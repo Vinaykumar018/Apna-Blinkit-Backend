@@ -1,5 +1,5 @@
 const { query } = require("../../config/db");
-const { toCamel } = require("../../utils/rows");
+const { toCamel, likePattern } = require("../../utils/rows");
 
 /** Lock the balance of one store + pack size, creating an empty one first if needed. */
 async function lockBalance(db, storeId, variantId) {
@@ -80,7 +80,7 @@ async function findMovementById(id, db = { query }) {
 }
 
 /** Newest first. */
-async function listMovements({ listingId, storeId, vendorId, type, page, pageSize }) {
+async function listMovements({ listingId, storeId, vendorId, type, search, page, pageSize }) {
   const where = [];
   const params = [];
   const add = (sql, value) => {
@@ -91,12 +91,20 @@ async function listMovements({ listingId, storeId, vendorId, type, page, pageSiz
   if (storeId) add("m.store_id = ?", storeId);
   if (vendorId) add("s.vendor_id = ?", vendorId);
   if (type) add("m.movement_type = ?", type);
+  if (search) {
+    add(
+      "(p.name ILIKE ? OR v.name ILIKE ? OR v.sku ILIKE ? OR s.name ILIKE ? OR m.reason ILIKE ? OR m.reference_text ILIKE ?)",
+      likePattern(search)
+    );
+  }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
   const total = await query(
     `SELECT COUNT(*)::int AS total FROM stock_movements m
      JOIN store_listings l ON l.store_id = m.store_id AND l.variant_id = m.variant_id
-     JOIN stores s ON s.id = m.store_id ${whereSql};`,
+     JOIN stores s ON s.id = m.store_id
+     JOIN product_variants v ON v.id = m.variant_id
+     JOIN products p ON p.id = v.product_id ${whereSql};`,
     params
   );
   params.push(pageSize, (page - 1) * pageSize);

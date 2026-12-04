@@ -40,7 +40,7 @@ const FROM = `
 `;
 
 async function list({
-  storeId, vendorId, productId, variantId, search, isAvailable, isActive, stockMode, lowStock, page, pageSize,
+  storeId, vendorId, productId, variantId, search, isAvailable, isActive, stockMode, lowStock, inStock, page, pageSize,
 }) {
   const where = [];
   const params = [];
@@ -55,6 +55,8 @@ async function list({
   if (isAvailable !== undefined) add("l.is_available = ?", isAvailable);
   if (isActive !== undefined) add("l.is_active = ?", isActive);
   if (stockMode) add("l.stock_mode = ?", stockMode);
+  // Counted listings with / without free stock.
+  if (inStock !== undefined) where.push(`l.stock_mode = 'tracked' AND ${AVAILABLE} ${inStock ? ">" : "<="} 0`);
   if (lowStock === true) {
     where.push(`l.stock_mode = 'tracked' AND l.low_stock_threshold IS NOT NULL AND ${AVAILABLE} <= l.low_stock_threshold`);
   }

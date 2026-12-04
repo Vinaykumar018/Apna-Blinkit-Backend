@@ -28,7 +28,13 @@ adminListingRouter.post("/", idParam("id"), movementFields, controller.create);
 const adminRouter = express.Router();
 adminRouter.get(
   "/",
-  query({ storeId: { type: "uuid" }, type: { type: "enum", values: MOVEMENT_TYPES }, ...pagination }),
+  query({
+    storeId: { type: "uuid" },
+    type: { type: "enum", values: MOVEMENT_TYPES },
+    // Product, pack, SKU, store, reason or reference.
+    search: { type: "string", max: 100 },
+    ...pagination,
+  }),
   controller.list
 );
 
