@@ -48,16 +48,17 @@ async function listProducts({ search, categoryId, isActive, page, pageSize }) {
   }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const total = await query(
+  const totalQuery = query(
     `SELECT COUNT(*)::int AS total FROM products p JOIN categories c ON c.id = p.category_id ${whereSql};`,
-    params
+    [...params]
   );
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `${PRODUCT_SELECT} ${whereSql} ORDER BY p.name LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toProduct), total: total.rows[0].total };
+  return { items: rows.rows.map(toProduct), total: (await totalQuery).rows[0].total };
 }
 
 async function findProductById(id, db = defaultDb, { lock = false } = {}) {
@@ -131,7 +132,8 @@ async function searchVariants({ search, isActive, page, pageSize }) {
   }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const from = "FROM product_variants v JOIN products p ON p.id = v.product_id";
-  const total = await query(`SELECT COUNT(*)::int AS total ${from} ${whereSql};`, params);
+  const totalQuery = query(`SELECT COUNT(*)::int AS total ${from} ${whereSql};`, [...params]);
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `
@@ -143,7 +145,7 @@ async function searchVariants({ search, isActive, page, pageSize }) {
     `,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
 }
 
 async function findVariantById(id, db = defaultDb) {

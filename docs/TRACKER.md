@@ -35,6 +35,7 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | Phone format | Stored as `+91XXXXXXXXXX`. |
 | Sessions | 15-minute access token + 30-day single-use refresh token; see [`docs/API.md`](API.md). |
 | Tests against a DB | Run inside one transaction that is rolled back (`test-support/db.js`). |
+| Database connections | `src/config/db.js` keeps 2 connections open (opened at start-up, idle limit 10 min, TCP keep-alive): a new connection to the hosted database takes 0.5–3 s. List APIs send their count and row queries together. Each query to the Singapore database still costs ~90 ms; for production prefer a Mumbai (`ap-south-1`) database. |
 
 ## Phase 0 — Foundation
 

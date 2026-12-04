@@ -83,7 +83,8 @@ async function listAllZones({ serviceAreaId, zoneType, isActive, search, page, p
   const from = "FROM zones z JOIN service_areas sa ON sa.id = z.service_area_id";
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const total = await query(`SELECT COUNT(*)::int AS total ${from} ${whereSql};`, params);
+  const totalQuery = query(`SELECT COUNT(*)::int AS total ${from} ${whereSql};`, [...params]);
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `
@@ -95,7 +96,7 @@ async function listAllZones({ serviceAreaId, zoneType, isActive, search, page, p
     `,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
 }
 
 async function findZoneById(id, db = defaultDb) {

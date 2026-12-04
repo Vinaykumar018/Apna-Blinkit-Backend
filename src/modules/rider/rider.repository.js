@@ -42,16 +42,17 @@ async function list({ status, serviceAreaId, isOnline, search, page, pageSize })
   if (search) add("(u.name ILIKE ? OR u.phone ILIKE ? OR dp.vehicle_number ILIKE ?)", likePattern(search));
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const total = await query(
+  const totalQuery = query(
     `SELECT COUNT(*)::int AS total FROM delivery_partners dp JOIN users u ON u.id = dp.user_id ${whereSql};`,
-    params
+    [...params]
   );
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `${RIDER_SELECT} ${whereSql} ORDER BY dp.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
 }
 
 async function update(userId, { serviceAreaId, vehicleType, vehicleNumber }, db = defaultDb) {

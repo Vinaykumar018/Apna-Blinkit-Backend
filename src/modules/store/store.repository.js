@@ -46,13 +46,14 @@ async function listStores({ sourceType, status, serviceAreaId, vendorId, search,
   if (search) add("(s.name ILIKE ? OR s.phone ILIKE ?)", likePattern(search));
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const total = await query(`SELECT COUNT(*)::int AS total FROM stores s ${whereSql};`, params);
+  const totalQuery = query(`SELECT COUNT(*)::int AS total FROM stores s ${whereSql};`, [...params]);
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `${STORE_SELECT} ${whereSql} ORDER BY s.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
 }
 
 async function findStoreById(id, db = defaultDb, { lock = false } = {}) {

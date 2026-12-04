@@ -21,13 +21,14 @@ async function listUsers({ role, isActive, search, page, pageSize }) {
   if (search) add("(u.name ILIKE ? OR u.phone ILIKE ? OR u.email ILIKE ?)", likePattern(search));
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const total = await query(`SELECT COUNT(*)::int AS total FROM users u ${whereSql};`, params);
+  const totalQuery = query(`SELECT COUNT(*)::int AS total FROM users u ${whereSql};`, [...params]);
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `${USER_SELECT} ${whereSql} ORDER BY u.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
 }
 
 async function findUser(id, db = { query }) {

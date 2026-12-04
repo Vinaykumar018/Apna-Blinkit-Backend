@@ -99,21 +99,22 @@ async function listMovements({ listingId, storeId, vendorId, type, search, page,
   }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const total = await query(
+  const totalQuery = query(
     `SELECT COUNT(*)::int AS total FROM stock_movements m
      JOIN store_listings l ON l.store_id = m.store_id AND l.variant_id = m.variant_id
      JOIN stores s ON s.id = m.store_id
      JOIN product_variants v ON v.id = m.variant_id
      JOIN products p ON p.id = v.product_id ${whereSql};`,
-    params
+    [...params]
   );
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `${MOVEMENT_SELECT} ${whereSql} ORDER BY m.created_at DESC, m.id DESC
      LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
 }
 
 module.exports = { lockBalance, setBalance, hasMovements, insertMovement, findMovementById, listMovements };

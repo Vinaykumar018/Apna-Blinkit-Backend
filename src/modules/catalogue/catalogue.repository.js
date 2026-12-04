@@ -155,10 +155,11 @@ async function storeProducts(storeId, { categoryId, search, page, pageSize }) {
   }
   const whereSql = where.join(" AND ");
 
-  const total = await query(
+  const totalQuery = query(
     `SELECT COUNT(DISTINCT p.id)::int AS total FROM store_listings l ${SHELF_JOINS} WHERE ${whereSql};`,
-    params
+    [...params]
   );
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `
@@ -171,7 +172,7 @@ async function storeProducts(storeId, { categoryId, search, page, pageSize }) {
     `,
     params
   );
-  return { items: rows.rows.map(withProductImages), total: total.rows[0].total };
+  return { items: rows.rows.map(withProductImages), total: (await totalQuery).rows[0].total };
 }
 
 /**
@@ -189,10 +190,11 @@ async function search({ q, zoneId, page, pageSize }) {
     ${SHELF_JOINS}
   `;
   // The count uses only the zone and the pattern ($3 is for ordering).
-  const total = await query(
+  const totalQuery = query(
     `SELECT COUNT(*)::int AS total FROM (SELECT 1 ${from} WHERE ${whereSql} GROUP BY s.id, p.id) t;`,
     params.slice(0, 2)
   );
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `
@@ -208,7 +210,7 @@ async function search({ q, zoneId, page, pageSize }) {
     `,
     params
   );
-  return { items: rows.rows.map(withProductImages), total: total.rows[0].total };
+  return { items: rows.rows.map(withProductImages), total: (await totalQuery).rows[0].total };
 }
 
 async function zoneIsLive(zoneId) {

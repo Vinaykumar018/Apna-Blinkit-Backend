@@ -63,13 +63,14 @@ async function list({
   if (search) add("(p.name ILIKE ? OR v.name ILIKE ? OR v.sku ILIKE ? OR s.name ILIKE ?)", likePattern(search));
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const total = await query(`SELECT COUNT(*)::int AS total ${FROM} ${whereSql};`, params);
+  const totalQuery = query(`SELECT COUNT(*)::int AS total ${FROM} ${whereSql};`, [...params]);
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `${LISTING_SELECT} ${whereSql} ORDER BY s.name, p.name, v.sort_order LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
 }
 
 async function findById(id, db = defaultDb, { lock = false } = {}) {

@@ -3,6 +3,9 @@ const env = require("./env");
 
 let pool = null;
 
+// Connections kept open even when the server is quiet.
+const WARM_CONNECTIONS = 2;
+
 function getPool() {
   if (!env.databaseUrl) {
     throw new Error("DATABASE_URL is not configured in environment variables");
@@ -16,6 +19,19 @@ function getPool() {
     pool = new Pool({
       connectionString: env.databaseUrl,
       ssl: isLocal ? false : { rejectUnauthorized: false },
+      // Opening a connection to a hosted database takes 0.5–3 s (TLS), far
+      // longer than a query. Keep a few connections open between requests
+      // instead of closing them after 10 s idle (the pg default), and send
+      // TCP keep-alives so the network does not drop them silently.
+      min: WARM_CONNECTIONS,
+      idleTimeoutMillis: 10 * 60 * 1000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10 * 1000,
+    });
+    // An idle connection closed by the server must not crash the process;
+    // the pool drops it and opens a new one when needed.
+    pool.on("error", (err) => {
+      console.error("PostgreSQL idle connection error:", err.message);
     });
   }
 
@@ -55,7 +71,10 @@ function setPoolForTests(testPool) {
  */
 async function connectDB() {
   const activePool = getPool();
-  const result = await activePool.query("SELECT NOW() AS connected_at");
+  // Open the warm connections now, so the first requests do not wait for them.
+  const clients = await Promise.all(Array.from({ length: WARM_CONNECTIONS }, () => activePool.connect()));
+  const result = await clients[0].query("SELECT NOW() AS connected_at");
+  clients.forEach((client) => client.release());
   console.log("PostgreSQL connected at:", result.rows[0].connected_at);
   return {
     connected: true,

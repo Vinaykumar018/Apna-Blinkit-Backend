@@ -25,13 +25,14 @@ async function listVendors({ status, search, page, pageSize }) {
   }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const total = await query(`SELECT COUNT(*)::int AS total FROM vendors v ${whereSql};`, params);
+  const totalQuery = query(`SELECT COUNT(*)::int AS total FROM vendors v ${whereSql};`, [...params]);
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `${VENDOR_SELECT} ${whereSql} ORDER BY v.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
 }
 
 async function findVendorById(id, db = defaultDb, { lock = false } = {}) {

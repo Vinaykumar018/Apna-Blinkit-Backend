@@ -39,7 +39,8 @@ async function list({ entityType, entityId, actorId, page, pageSize }) {
   }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const total = await query(`SELECT COUNT(*)::int AS total FROM audit_logs a ${whereSql}`, params);
+  const totalQuery = query(`SELECT COUNT(*)::int AS total FROM audit_logs a ${whereSql}`, [...params]);
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `
@@ -53,7 +54,7 @@ async function list({ entityType, entityId, actorId, page, pageSize }) {
     `,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
 }
 
 module.exports = { record, list };
