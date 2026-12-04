@@ -2,6 +2,18 @@
 // zone, what each shop sells, and search across those shops.
 const { query } = require("../../config/db");
 const { toCamel, likePattern } = require("../../utils/rows");
+const storage = require("../../services/storage");
+
+// A product's pictures in display order; the first is the main one.
+const IMAGE_KEYS = `(SELECT array_agg(pi.storage_key ORDER BY pi.sort_order, pi.created_at)
+  FROM product_images pi WHERE pi.product_id = p.id) AS image_keys`;
+
+/** Swap a product row's internal imageKeys for imageUrl (main) and imageUrls (all). */
+function withProductImages(row) {
+  const { imageKeys, ...rest } = toCamel(row);
+  const imageUrls = (imageKeys || []).map(storage.publicUrl).filter(Boolean);
+  return { ...rest, imageUrl: imageUrls[0] || null, imageUrls };
+}
 
 // Local time decides whether a store is open now (Asia/Kolkata).
 const LOCAL_NOW = "(NOW() AT TIME ZONE 'Asia/Kolkata')";
@@ -105,15 +117,15 @@ async function storeHours(storeId) {
 async function storeCategories(storeId) {
   const result = await query(
     `
-      SELECT c.id, c.name, c.parent_id, COUNT(DISTINCT p.id)::int AS product_count
+      SELECT c.id, c.name, c.parent_id, c.image_key, COUNT(DISTINCT p.id)::int AS product_count
       FROM store_listings l ${SHELF_JOINS}
       WHERE l.store_id = $1 AND ${ON_SHELF}
-      GROUP BY c.id, c.name, c.parent_id, c.sort_order
+      GROUP BY c.id, c.name, c.parent_id, c.image_key, c.sort_order
       ORDER BY c.sort_order, c.name;
     `,
     [storeId]
   );
-  return result.rows.map(toCamel);
+  return result.rows.map((row) => storage.withImageUrl(toCamel(row)));
 }
 
 const PACK_JSON = `json_agg(json_build_object(
@@ -150,7 +162,7 @@ async function storeProducts(storeId, { categoryId, search, page, pageSize }) {
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `
-      SELECT p.id, p.name, p.brand, c.id AS category_id, c.name AS category_name, ${PACK_JSON} AS packs
+      SELECT p.id, p.name, p.brand, c.id AS category_id, c.name AS category_name, ${IMAGE_KEYS}, ${PACK_JSON} AS packs
       FROM store_listings l ${SHELF_JOINS}
       WHERE ${whereSql}
       GROUP BY p.id, p.name, p.brand, c.id, c.name
@@ -159,7 +171,7 @@ async function storeProducts(storeId, { categoryId, search, page, pageSize }) {
     `,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(withProductImages), total: total.rows[0].total };
 }
 
 /**
@@ -186,7 +198,7 @@ async function search({ q, zoneId, page, pageSize }) {
     `
       SELECT p.id AS product_id, p.name AS product_name, p.brand, c.name AS category_name,
              s.id AS store_id, s.name AS store_name, ${CAN_ORDER_NOW} AS can_order_now,
-             ${PACK_JSON} AS packs, MIN(l.price_paise) AS from_price_paise
+             ${IMAGE_KEYS}, ${PACK_JSON} AS packs, MIN(l.price_paise) AS from_price_paise
       ${from}
       WHERE ${whereSql}
       GROUP BY p.id, p.name, p.brand, c.name, s.id, s.name, s.is_accepting_orders
@@ -196,7 +208,7 @@ async function search({ q, zoneId, page, pageSize }) {
     `,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(withProductImages), total: total.rows[0].total };
 }
 
 async function zoneIsLive(zoneId) {

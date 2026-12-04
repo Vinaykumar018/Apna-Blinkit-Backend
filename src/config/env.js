@@ -22,6 +22,21 @@ const env = {
     ttlMinutes: Number(process.env.OTP_TTL_MINUTES) || 5,
     maxAttempts: Number(process.env.OTP_MAX_ATTEMPTS) || 5,
   },
+  // Where catalogue pictures are kept (src/services/storage).
+  storage: {
+    // disabled | supabase | memory (tests only)
+    driver: process.env.STORAGE_DRIVER || "disabled",
+    supabase: {
+      url: process.env.SUPABASE_URL || "",
+      serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || "",
+      bucket: process.env.SUPABASE_STORAGE_BUCKET || "",
+    },
+  },
+  images: {
+    // Technical upload limits, not business rules; change them in .env.
+    maxBytes: Number(process.env.IMAGE_MAX_BYTES) || 5 * 1024 * 1024,
+    maxPerProduct: Number(process.env.IMAGE_MAX_PER_PRODUCT) || 8,
+  },
   adminSeed: {
     name: process.env.ADMIN_NAME || "Super Admin",
     email: process.env.ADMIN_EMAIL || "admin@apnablinkit.com",
@@ -45,7 +60,20 @@ function getEnvProblems({ forSeeder = false } = {}) {
     problems.push("OTP_PROVIDER must be 'disabled' or 'console' until an SMS provider is integrated.");
   }
 
+  if (!["disabled", "supabase", "memory"].includes(env.storage.driver)) {
+    problems.push("STORAGE_DRIVER must be 'disabled', 'supabase' or 'memory'.");
+  }
+  if (env.storage.driver === "supabase") {
+    const { url, serviceKey, bucket } = env.storage.supabase;
+    if (!/^https:\/\/\S+$/.test(url)) problems.push("SUPABASE_URL must be the project's https URL when STORAGE_DRIVER=supabase.");
+    if (!serviceKey) problems.push("SUPABASE_SERVICE_ROLE_KEY is required when STORAGE_DRIVER=supabase.");
+    if (!bucket) problems.push("SUPABASE_STORAGE_BUCKET is required when STORAGE_DRIVER=supabase.");
+  }
+
   if (isProduction) {
+    if (env.storage.driver === "memory") {
+      problems.push("STORAGE_DRIVER=memory keeps files in memory and must not be used in production.");
+    }
     if (env.jwtSecret === EXAMPLE_JWT_SECRET || env.jwtSecret.length < 32) {
       problems.push("JWT_SECRET must be a random value of at least 32 characters in production.");
     }

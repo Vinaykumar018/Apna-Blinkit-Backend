@@ -77,7 +77,16 @@ async function startApi(app) {
     return { status: response.status, body: await response.json() };
   }
 
-  return { api, close: () => new Promise((resolve) => server.close(resolve)) };
+  /** Send a file as the request body (image uploads). */
+  async function upload(method, path, buffer, contentType, token) {
+    resetRateLimits();
+    const headers = { "Content-Type": contentType };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(base + path, { method, headers, body: buffer });
+    return { status: response.status, body: await response.json() };
+  }
+
+  return { api, upload, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
 module.exports = { startRolledBackDatabase, startApi, randomPhone };

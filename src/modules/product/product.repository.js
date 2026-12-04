@@ -1,7 +1,14 @@
 const { query } = require("../../config/db");
 const { toCamel, likePattern, updateById } = require("../../utils/rows");
+const storage = require("../../services/storage");
 
 const defaultDb = { query };
+
+// The main picture is the first one in display order.
+const MAIN_IMAGE_KEY = `SELECT pi.storage_key FROM product_images pi WHERE pi.product_id = p.id
+          ORDER BY pi.sort_order, pi.created_at LIMIT 1`;
+
+const toProduct = (row) => storage.withImageUrl(toCamel(row));
 
 const PRODUCT_SELECT = `
   SELECT p.id, p.category_id, c.name AS category_name, c.parent_id AS category_parent_id,
@@ -11,6 +18,7 @@ const PRODUCT_SELECT = `
          (SELECT COUNT(*)::int FROM product_variants v WHERE v.product_id = p.id AND v.is_active) AS active_variant_count,
          (SELECT string_agg(v.name, ', ' ORDER BY v.sort_order, v.created_at, v.name)
           FROM product_variants v WHERE v.product_id = p.id AND v.is_active) AS variant_names,
+         (${MAIN_IMAGE_KEY}) AS image_key,
          p.created_by, p.updated_by, p.created_at, p.updated_at
   FROM products p
   JOIN categories c ON c.id = p.category_id
@@ -49,13 +57,13 @@ async function listProducts({ search, categoryId, isActive, page, pageSize }) {
     `${PRODUCT_SELECT} ${whereSql} ORDER BY p.name LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toProduct), total: total.rows[0].total };
 }
 
 async function findProductById(id, db = defaultDb, { lock = false } = {}) {
   if (lock) await db.query("SELECT id FROM products WHERE id = $1 FOR UPDATE;", [id]);
   const result = await db.query(`${PRODUCT_SELECT} WHERE p.id = $1;`, [id]);
-  return toCamel(result.rows[0]);
+  return toProduct(result.rows[0]);
 }
 
 async function slugTaken(slug, db = defaultDb) {
@@ -180,7 +188,57 @@ async function updateVariant(id, changes, db) {
   });
 }
 
+// ---------------------------------------------------------------- images
+
+function toImage(row) {
+  if (!row) return null;
+  const { storageKey, ...image } = toCamel(row);
+  return { ...image, url: storage.publicUrl(storageKey), storageKey };
+}
+
+const IMAGE_SELECT = `SELECT id, product_id, storage_key, content_type, size_bytes, sort_order, created_at FROM product_images`;
+
+/** A product's pictures in display order; the first is the main one. */
+async function listImages(productId, db = defaultDb) {
+  const result = await db.query(`${IMAGE_SELECT} WHERE product_id = $1 ORDER BY sort_order, created_at;`, [productId]);
+  return result.rows.map(toImage);
+}
+
+/** Adds a picture after the existing ones. */
+async function createImage({ productId, storageKey, contentType, sizeBytes, actorId }, db) {
+  const result = await db.query(
+    `
+      INSERT INTO product_images (product_id, storage_key, content_type, size_bytes, sort_order, created_by)
+      VALUES ($1, $2, $3, $4,
+              (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM product_images WHERE product_id = $1), $5)
+      RETURNING id;
+    `,
+    [productId, storageKey, contentType, sizeBytes, actorId]
+  );
+  return result.rows[0].id;
+}
+
+async function deleteImage(id, db) {
+  await db.query("DELETE FROM product_images WHERE id = $1;", [id]);
+}
+
+/** Sets the display order to the order of the given ids. */
+async function setImageOrder(productId, imageIds, db) {
+  await db.query(
+    `
+      UPDATE product_images pi SET sort_order = o.position - 1
+      FROM unnest($2::uuid[]) WITH ORDINALITY AS o(id, position)
+      WHERE pi.id = o.id AND pi.product_id = $1;
+    `,
+    [productId, imageIds]
+  );
+}
+
 module.exports = {
+  listImages,
+  createImage,
+  deleteImage,
+  setImageOrder,
   listProducts,
   findProductById,
   slugTaken,

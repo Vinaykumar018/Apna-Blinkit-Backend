@@ -3,6 +3,8 @@ const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
 const { withTransaction } = require("../../config/db");
 const { pageMeta, slugify } = require("../../utils/rows");
+const env = require("../../config/env");
+const storage = require("../../services/storage");
 const auditRepository = require("../audit/audit.repository");
 const categoryRepository = require("../category/category.repository");
 const repo = require("./product.repository");
@@ -17,8 +19,13 @@ async function getProductOr404(id, db, options) {
   return product;
 }
 
+/** The storage key is internal; the API gives the URL. */
+const publicImage = ({ storageKey: _key, productId: _productId, ...image }) => image;
+
+/** The full product: its fields, pack sizes and pictures. */
 async function withVariants(product, db) {
-  return { ...product, variants: await repo.listVariants(product.id, db) };
+  const [variants, images] = [await repo.listVariants(product.id, db), await repo.listImages(product.id, db)];
+  return { ...product, variants, images: images.map(publicImage) };
 }
 
 async function assertCategory(categoryId, db) {
@@ -209,7 +216,91 @@ async function updateVariant(req, res) {
   return sendSuccess(res, { message: "Pack size updated", data: variant });
 }
 
+// ---------------------------------------------------------------- images
+
+/** Adds a picture after the existing ones. The first picture is the main one. */
+async function uploadImage(req, res) {
+  const existing = await getProductOr404(req.params.id);
+  const { body, contentType, extension } = req.image;
+  const storageKey = `products/${existing.id}/${crypto.randomUUID()}.${extension}`;
+  await storage.upload({ key: storageKey, body, contentType });
+
+  let product;
+  try {
+    product = await withTransaction(async (db) => {
+      const locked = await getProductOr404(existing.id, db, { lock: true });
+      const images = await repo.listImages(locked.id, db);
+      if (images.length >= env.images.maxPerProduct) {
+        throw new ApiError(409, `A product can have at most ${env.images.maxPerProduct} images. Delete one first.`);
+      }
+      const id = await repo.createImage(
+        { productId: locked.id, storageKey, contentType, sizeBytes: body.length, actorId: req.user.id },
+        db
+      );
+      await auditRepository.record(db, {
+        actorId: req.user.id,
+        action: "product_image.create",
+        entityType: "product",
+        entityId: locked.id,
+        after: { imageId: id, storageKey, contentType, sizeBytes: body.length },
+      });
+      return withVariants(await repo.findProductById(locked.id, db), db);
+    });
+  } catch (err) {
+    // The row was not saved, so the file must not stay behind.
+    await storage.removeQuietly(storageKey);
+    throw err;
+  }
+  return sendSuccess(res, { statusCode: 201, message: "Image added", data: product });
+}
+
+async function deleteImage(req, res) {
+  let removedKey;
+  const product = await withTransaction(async (db) => {
+    const locked = await getProductOr404(req.params.id, db, { lock: true });
+    const image = (await repo.listImages(locked.id, db)).find((item) => item.id === req.params.imageId);
+    if (!image) throw new ApiError(404, "Image not found");
+    await repo.deleteImage(image.id, db);
+    await auditRepository.record(db, {
+      actorId: req.user.id,
+      action: "product_image.delete",
+      entityType: "product",
+      entityId: locked.id,
+      before: { imageId: image.id, storageKey: image.storageKey },
+    });
+    removedKey = image.storageKey;
+    return withVariants(await repo.findProductById(locked.id, db), db);
+  });
+  await storage.removeQuietly(removedKey);
+  return sendSuccess(res, { message: "Image deleted", data: product });
+}
+
+/** Sets the display order; the first id becomes the main picture. */
+async function reorderImages(req, res) {
+  const { imageIds } = req.body;
+  const product = await withTransaction(async (db) => {
+    const locked = await getProductOr404(req.params.id, db, { lock: true });
+    const current = (await repo.listImages(locked.id, db)).map((image) => image.id);
+    const sameSet = current.length === imageIds.length && current.every((id) => imageIds.includes(id));
+    if (!sameSet) throw fieldError("imageIds", "imageIds must list every image of this product exactly once");
+    await repo.setImageOrder(locked.id, imageIds, db);
+    await auditRepository.record(db, {
+      actorId: req.user.id,
+      action: "product_image.reorder",
+      entityType: "product",
+      entityId: locked.id,
+      before: { imageIds: current },
+      after: { imageIds },
+    });
+    return withVariants(await repo.findProductById(locked.id, db), db);
+  });
+  return sendSuccess(res, { message: "Image order saved", data: product });
+}
+
 module.exports = {
+  uploadImage,
+  deleteImage,
+  reorderImages,
   list,
   getById,
   create,

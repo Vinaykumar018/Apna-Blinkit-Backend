@@ -1,6 +1,7 @@
 const express = require("express");
 const controller = require("./product.controller");
 const { body, query, idParam, pagination } = require("../../utils/schema");
+const { imageBody } = require("../../utils/image");
 
 const BASE_UNITS = ["g", "kg", "ml", "l", "piece", "pack", "dozen", "bunch"];
 
@@ -55,6 +56,15 @@ adminRouter.post(
   controller.changeStatus
 );
 adminRouter.post("/:id/variants", idParam("id"), body(variantFields), controller.createVariant);
+// Pictures: the request body is the image file itself (JPEG, PNG or WebP).
+adminRouter.post("/:id/images", idParam("id"), imageBody, controller.uploadImage);
+adminRouter.put(
+  "/:id/images/order",
+  idParam("id"),
+  body({ imageIds: { type: "array", items: { type: "uuid" }, required: true, maxItems: 100, unique: true } }),
+  controller.reorderImages
+);
+adminRouter.delete("/:id/images/:imageId", idParam("id", "imageId"), controller.deleteImage);
 
 // Admin: mounted at /api/v1/admin/variants.
 const variantAdminRouter = express.Router();

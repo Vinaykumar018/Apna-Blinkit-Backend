@@ -3,6 +3,7 @@ const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
 const { withTransaction } = require("../../config/db");
 const { slugify } = require("../../utils/rows");
+const storage = require("../../services/storage");
 const auditRepository = require("../audit/audit.repository");
 const repo = require("./category.repository");
 
@@ -38,7 +39,14 @@ async function uniqueSlug(name, db) {
 
 async function listPublic(req, res) {
   const categories = await repo.listActive();
-  const data = categories.map(({ id, parentId, name, slug, sortOrder }) => ({ id, parentId, name, slug, sortOrder }));
+  const data = categories.map(({ id, parentId, name, slug, sortOrder, imageUrl }) => ({
+    id,
+    parentId,
+    name,
+    slug,
+    sortOrder,
+    imageUrl,
+  }));
   return sendSuccess(res, { message: "Categories fetched", data });
 }
 
@@ -109,4 +117,47 @@ async function update(req, res) {
   return sendSuccess(res, { message: "Category updated", data: category });
 }
 
-module.exports = { listPublic, list, getById, create, update };
+/** Save a new picture key (or null to clear it), audit it, and delete the file it replaced. */
+async function changeImage(req, imageKey, action) {
+  let previousKey;
+  const category = await withTransaction(async (db) => {
+    const before = await getOr404(req.params.id, db, { lock: true });
+    previousKey = await repo.setImageKey(before.id, imageKey, db);
+    if (!imageKey && !previousKey) throw new ApiError(409, "This category has no image");
+    const after = await repo.findById(before.id, db);
+    await auditRepository.record(db, {
+      actorId: req.user.id,
+      action,
+      entityType: "category",
+      entityId: before.id,
+      before: { imageUrl: before.imageUrl },
+      after: { imageUrl: after.imageUrl },
+    });
+    return after;
+  });
+  if (previousKey) await storage.removeQuietly(previousKey);
+  return category;
+}
+
+/** Sets the category's picture, replacing any earlier one. */
+async function setImage(req, res) {
+  const existing = await getOr404(req.params.id);
+  const { body, contentType, extension } = req.image;
+  const key = `categories/${existing.id}/${crypto.randomUUID()}.${extension}`;
+  await storage.upload({ key, body, contentType });
+  let category;
+  try {
+    category = await changeImage(req, key, "category.image_set");
+  } catch (err) {
+    await storage.removeQuietly(key);
+    throw err;
+  }
+  return sendSuccess(res, { message: "Category image saved", data: category });
+}
+
+async function removeImage(req, res) {
+  const category = await changeImage(req, null, "category.image_remove");
+  return sendSuccess(res, { message: "Category image removed", data: category });
+}
+
+module.exports = { listPublic, list, getById, create, update, setImage, removeImage };

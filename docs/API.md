@@ -81,10 +81,10 @@ Wrong password or unknown account: `INVALID_CREDENTIALS` (401).
 |---|---|---|
 | GET | `/service-areas` | Live towns with their active zones. |
 | GET | `/stores?zoneId=` or `?serviceAreaId=` | Shops a customer can browse (D-026): live, in a live town, delivering to the zone, with at least one item on the shelf. Rows carry `itemCount`, `categoryNames` (up to 5), `isAcceptingOrders`, `isOpenNow`, `canOrderNow` (open and taking orders), `opensToday`, `closesToday`, address and location. Shops that can take an order now come first, then by name (shop order is pending decision D-027). An unknown zone is 400; a switched-off zone or town is 409 `NOT_SERVICEABLE`. |
-| GET | `/stores/:id` | One live shop with `hours` and `categories` it has items in (`productCount`, `parentId`). |
-| GET | `/stores/:id/products` | `?categoryId&search&page&pageSize`. Each product once: `{id, name, brand, categoryId, categoryName, packs: [{listingId, variantId, name, pricePaise, mrpPaise}]}`, packs in pack order. Only items on the shelf: listing, pack, product and category on, marked available, and for counted stock at least one unit free. A parent category includes its subcategories; search covers name, brand, pack, category and other search words. `meta.canOrderNow` says whether the shop takes orders now; a closed shop can still be browsed. |
-| GET | `/search?q=&zoneId=` | `q` 2–100 characters; `&page&pageSize`. Searches every shop delivering to the zone. One row per product per shop: `{productId, productName, brand, categoryName, storeId, storeName, canOrderNow, packs, fromPricePaise}`, so the same product appears once for each shop that sells it. Names starting with the search first, then shops taking orders, then cheapest. |
-| GET | `/categories` | Active categories (`parentId` set for subcategories). |
+| GET | `/stores/:id` | One live shop with `hours` and `categories` it has items in (`productCount`, `parentId`, `imageUrl`). |
+| GET | `/stores/:id/products` | `?categoryId&search&page&pageSize`. Each product once: `{id, name, brand, categoryId, categoryName, imageUrl, imageUrls, packs: [{listingId, variantId, name, pricePaise, mrpPaise}]}`, packs in pack order. `imageUrl` is the main picture (or `null`), `imageUrls` all of them in display order. Only items on the shelf: listing, pack, product and category on, marked available, and for counted stock at least one unit free. A parent category includes its subcategories; search covers name, brand, pack, category and other search words. `meta.canOrderNow` says whether the shop takes orders now; a closed shop can still be browsed. |
+| GET | `/search?q=&zoneId=` | `q` 2–100 characters; `&page&pageSize`. Searches every shop delivering to the zone. One row per product per shop: `{productId, productName, brand, categoryName, imageUrl, imageUrls, storeId, storeName, canOrderNow, packs, fromPricePaise}`, so the same product appears once for each shop that sells it. Names starting with the search first, then shops taking orders, then cheapest. |
+| GET | `/categories` | Active categories (`parentId` set for subcategories), each with `imageUrl` (or `null`). |
 
 ## Customer app (role `customer`)
 
@@ -159,13 +159,18 @@ Every change is written to the audit log.
 | GET | `/admin/users/:id/addresses` | A customer's saved addresses, for support. |
 | POST | `/admin/users/staff` | `{name, phone, email?, password}` → new Super Admin. |
 | GET | `/admin/audit-logs` | `?entityType&entityId&actorId&page&pageSize`. |
-| GET | `/admin/categories` | Whole tree with `parentName`, `productCount`, `activeProductCount`. |
+| GET | `/admin/categories` | Whole tree with `parentName`, `productCount`, `activeProductCount`, `imageUrl`. |
 | POST | `/admin/categories` | `{name, parentId?, sortOrder?}`. Two levels only. |
 | GET | `/admin/categories/:id` | |
 | PATCH | `/admin/categories/:id` | `{name?, parentId?, sortOrder?, isActive?}`. Switching off needs no active products or subcategories (`NOT_READY`). |
-| GET | `/admin/products` | `?search&categoryId&isActive&page&pageSize`. Search covers name, brand, search words, SKU, barcode; a parent category includes its subcategories. Rows carry `categoryName`, `variantNames`, `activeVariantCount`. |
+| PUT | `/admin/categories/:id/image` | Sets the category's one picture (replaces any earlier one). The body is the image file itself — see "Images" below. |
+| DELETE | `/admin/categories/:id/image` | Removes the picture. 409 when there is none. |
+| GET | `/admin/products` | `?search&categoryId&isActive&page&pageSize`. Search covers name, brand, search words, SKU, barcode; a parent category includes its subcategories. Rows carry `categoryName`, `variantNames`, `activeVariantCount`, `imageUrl` (main picture or `null`). |
 | POST | `/admin/products` | `{categoryId, name, brand?, description?, searchAliases?: [], hsnCode?, isRestricted?, variants?: [variant]}`. Created hidden. No price here: prices are per store listing. |
-| GET | `/admin/products/:id` | With `variants`. |
+| GET | `/admin/products/:id` | With `variants` and `images: [{id, url, contentType, sizeBytes, sortOrder, createdAt}]` in display order; the first is the main picture. |
+| POST | `/admin/products/:id/images` | Adds a picture after the existing ones. The body is the image file itself — see "Images" below. 409 when the product already has the most allowed (`IMAGE_MAX_PER_PRODUCT`, default 8). Returns the product. |
+| PUT | `/admin/products/:id/images/order` | `{imageIds: [...]}` — every picture of the product, once each, in the new order. The first becomes the main picture. Returns the product. |
+| DELETE | `/admin/products/:id/images/:imageId` | Deletes one picture and its file. Returns the product. |
 | PATCH | `/admin/products/:id` | Same fields, all optional (no `variants`). |
 | POST | `/admin/products/:id/status` | `{isActive, reason?}`. Going live returns `NOT_READY` without an active pack size or active category. |
 | POST | `/admin/products/:id/variants` | variant = `{baseUnit: g\|kg\|ml\|l\|piece\|pack\|dozen\|bunch, unitQuantity, name?, sku?, barcode?, sortOrder?}`. Name defaults to "500 g"; SKU is generated when left out. |
@@ -178,3 +183,27 @@ Every change is written to the audit log.
 | POST | `/admin/listings/:id/stock-movements` | `{type, quantity, reason, reference?}`. `type`: `opening_balance` (once), `purchase_receipt`, `return_restock` (add, quantity ≥ 1); `damage`, `expiry_wastage` (remove, quantity ≥ 1); `manual_adjustment` (signed, ≠ 0); `stock_count` (quantity = counted total). Reason required. Only for `tracked` listings, otherwise `NOT_READY`. Taking stock below 0 or below what is held for orders returns `INSUFFICIENT_STOCK`. Returns `{movement, listing}`. |
 | GET | `/admin/stock-movements` | All stock history; `?storeId&type&search&page&pageSize`. Search covers product, pack, SKU, store, reason and reference. |
 | PATCH | `/admin/variants/:variantId` | Same fields plus `isActive`; a live product keeps at least one active pack size. |
+
+## Images
+
+Product and category pictures are kept in object storage behind `src/services/storage`
+(Supabase Storage today). The database stores only each file's key; responses give full URLs.
+
+- **Upload format:** the request body is the file itself (not JSON, not a form), with
+  `Content-Type: image/jpeg`, `image/png` or `image/webp`.
+- **Checks:** the type is read from the file's first bytes, so a renamed file is refused
+  (415 `UNSUPPORTED_IMAGE`). Larger than `IMAGE_MAX_BYTES` (default 5 MB) is 413.
+- **Access:** Super Admin only; every upload, delete and reorder is in the audit log
+  (`product_image.create|delete|reorder`, `category.image_set|image_remove`).
+- **Not set up:** with `STORAGE_DRIVER=disabled` (the default) uploads answer 503
+  `STORAGE_NOT_CONFIGURED` and every `imageUrl` is `null`.
+
+Server settings (`.env`, see `.env.example`):
+
+| Setting | Meaning |
+|---|---|
+| `STORAGE_DRIVER` | `disabled` or `supabase`. |
+| `SUPABASE_URL` | The project URL, `https://<ref>.supabase.co`. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Secret key used only by the server to upload and delete. Never put it in an app or the panel. |
+| `SUPABASE_STORAGE_BUCKET` | A **public** bucket, so apps can load pictures by URL. |
+| `IMAGE_MAX_BYTES`, `IMAGE_MAX_PER_PRODUCT` | Optional upload limits (defaults 5 MB and 8). |
