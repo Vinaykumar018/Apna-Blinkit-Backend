@@ -12,6 +12,7 @@ const user = require("./user/user.router");
 const address = require("./address/address.router");
 const listing = require("./listing/listing.router");
 const inventory = require("./inventory/inventory.router");
+const catalogue = require("./catalogue/catalogue.router");
 const { requireRoles } = require("../middlewares/auth.middleware");
 const cartRouter = require("./cart/cart.router");
 const orderRouter = require("./order/order.router");
@@ -58,8 +59,9 @@ router.use("/vendor/listings", requireRoles("vendor"), listing.vendorRouter);
 
 // Public reads for the customer app.
 router.use("/service-areas", serviceArea.publicRouter);
-router.use("/stores", store.publicRouter);
-// The customer catalogue (products with store prices) arrives in Phase 3.
+// Shop-first browsing (D-026): shops for a zone, a shop's products, search across shops.
+router.use("/stores", catalogue.storeRouter);
+router.use("/search", catalogue.searchRouter);
 router.use("/categories", category.publicRouter);
 router.use("/cart", cartRouter);
 router.use("/orders", orderRouter);

@@ -46,16 +46,6 @@ async function changeStore(req, action, change) {
 
 // ---------------------------------------------------------------- public
 
-/** Stores and hubs a customer can order from in a town or zone. */
-async function listPublic(req, res) {
-  const { serviceAreaId, zoneId } = req.validQuery;
-  if (!serviceAreaId && !zoneId) {
-    throw fieldError("serviceAreaId", "Pass serviceAreaId or zoneId");
-  }
-  const stores = await storeRepository.listPublicStores({ serviceAreaId, zoneId });
-  return sendSuccess(res, { message: "Stores fetched", data: stores });
-}
-
 // ---------------------------------------------------------------- admin
 
 async function list(req, res) {
@@ -227,7 +217,6 @@ async function setMyAccepting(req, res) {
 }
 
 module.exports = {
-  listPublic,
   list,
   getById,
   create,

@@ -80,7 +80,10 @@ Wrong password or unknown account: `INVALID_CREDENTIALS` (401).
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/service-areas` | Live towns with their active zones. |
-| GET | `/stores?zoneId=` or `?serviceAreaId=` | Active stores and hubs; `isAcceptingOrders`, `isOpenNow`. |
+| GET | `/stores?zoneId=` or `?serviceAreaId=` | Shops a customer can browse (D-026): live, in a live town, delivering to the zone, with at least one item on the shelf. Rows carry `itemCount`, `categoryNames` (up to 5), `isAcceptingOrders`, `isOpenNow`, `canOrderNow` (open and taking orders), `opensToday`, `closesToday`, address and location. Shops that can take an order now come first, then by name (shop order is pending decision D-027). An unknown zone is 400; a switched-off zone or town is 409 `NOT_SERVICEABLE`. |
+| GET | `/stores/:id` | One live shop with `hours` and `categories` it has items in (`productCount`, `parentId`). |
+| GET | `/stores/:id/products` | `?categoryId&search&page&pageSize`. Each product once: `{id, name, brand, categoryId, categoryName, packs: [{listingId, variantId, name, pricePaise, mrpPaise}]}`, packs in pack order. Only items on the shelf: listing, pack, product and category on, marked available, and for counted stock at least one unit free. A parent category includes its subcategories; search covers name, brand, pack, category and other search words. `meta.canOrderNow` says whether the shop takes orders now; a closed shop can still be browsed. |
+| GET | `/search?q=&zoneId=` | `q` 2–100 characters; `&page&pageSize`. Searches every shop delivering to the zone. One row per product per shop: `{productId, productName, brand, categoryName, storeId, storeName, canOrderNow, packs, fromPricePaise}`, so the same product appears once for each shop that sells it. Names starting with the search first, then shops taking orders, then cheapest. |
 | GET | `/categories` | Active categories (`parentId` set for subcategories). |
 
 ## Customer app (role `customer`)

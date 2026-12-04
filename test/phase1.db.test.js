@@ -201,14 +201,37 @@ test("Phase 1: configure a town, onboard a vendor and open a store", async (t) =
     const accepting = await api("PATCH", `/admin/stores/${store.id}/accepting`, { isAcceptingOrders: true });
     assert.equal(accepting.status, 200);
 
+    const empty = await api("GET", `/stores?zoneId=${townZone.id}`, undefined, null);
+    assert.ok(!empty.body.data.some((s) => s.id === store.id), "a shop with nothing to sell is not shown");
+
+    // One item on the shelf (the catalogue itself is covered in catalogue-browse.db.test.js).
+    const { client } = database;
+    const one = async (sql, params) => (await client.query(sql, params)).rows[0].id;
+    const categoryId = await one("INSERT INTO categories (name, slug) VALUES ($1, $2) RETURNING id", [
+      `P1 Dairy ${suffix}`, `p1-dairy-${suffix}`,
+    ]);
+    const productId = await one(
+      "INSERT INTO products (category_id, name, slug, is_active) VALUES ($1, $2, $3, TRUE) RETURNING id",
+      [categoryId, `P1 Milk ${suffix}`, `p1-milk-${suffix}`]
+    );
+    const variantId = await one(
+      "INSERT INTO product_variants (product_id, name, sku, base_unit, unit_quantity) VALUES ($1, '500 ml', $2, 'ml', 500) RETURNING id",
+      [productId, `P1MILK-${suffix}`.toUpperCase()]
+    );
+    await client.query("INSERT INTO store_listings (store_id, variant_id, price_paise) VALUES ($1, $2, 2800)", [
+      store.id, variantId,
+    ]);
+
     const publicStores = await api("GET", `/stores?zoneId=${townZone.id}`, undefined, null);
     const listed = publicStores.body.data.find((s) => s.id === store.id);
     assert.ok(listed, "customers in the zone see the store");
     assert.equal(listed.isAcceptingOrders, true);
     assert.equal(typeof listed.isOpenNow, "boolean");
+    assert.equal(listed.itemCount, 1);
 
     const inactiveZone = await api("GET", `/stores?zoneId=${villageZone.id}`, undefined, null);
-    assert.equal(inactiveZone.body.data.length, 0, "a switched-off zone shows no stores");
+    assert.equal(inactiveZone.status, 409, "a switched-off zone is not served");
+    assert.equal(inactiveZone.body.error.code, "NOT_SERVICEABLE");
   });
 
   await t.test("suspending the vendor stops its stores and its sign-in", async () => {

@@ -139,38 +139,6 @@ async function replaceHours(storeId, hours, db) {
   }
 }
 
-/**
- * Stores a customer can see: active, in an active service area and, when a
- * zone is given, delivering to that active zone.
- */
-async function listPublicStores({ serviceAreaId, zoneId }) {
-  const where = ["s.status = 'active'", "sa.is_active"];
-  const params = [];
-  if (serviceAreaId) {
-    params.push(serviceAreaId);
-    where.push(`s.service_area_id = $${params.length}`);
-  }
-  if (zoneId) {
-    params.push(zoneId);
-    where.push(`EXISTS (
-      SELECT 1 FROM store_service_zones ssz JOIN zones z ON z.id = ssz.zone_id
-      WHERE ssz.store_id = s.id AND z.id = $${params.length} AND z.is_active
-    )`);
-  }
-  const result = await query(
-    `
-      SELECT s.id, s.source_type, s.name, s.service_area_id, s.is_accepting_orders,
-             ${OPEN_NOW_SQL} AS is_open_now
-      FROM stores s
-      JOIN service_areas sa ON sa.id = s.service_area_id
-      WHERE ${where.join(" AND ")}
-      ORDER BY s.is_accepting_orders DESC, s.name;
-    `,
-    params
-  );
-  return result.rows.map(toCamel);
-}
-
 module.exports = {
   listStores,
   findStoreById,
@@ -180,5 +148,4 @@ module.exports = {
   replaceZones,
   listHours,
   replaceHours,
-  listPublicStores,
 };

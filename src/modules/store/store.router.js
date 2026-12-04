@@ -18,10 +18,6 @@ const createFields = {
   ...editableFields,
 };
 
-// Public: GET /api/v1/stores?serviceAreaId=...|zoneId=...
-const publicRouter = express.Router();
-publicRouter.get("/", query({ serviceAreaId: { type: "uuid" }, zoneId: { type: "uuid" } }), controller.listPublic);
-
 // Admin: mounted at /api/v1/admin/stores behind the Super Admin check.
 const adminRouter = express.Router();
 adminRouter.get(
@@ -91,4 +87,4 @@ vendorRouter.patch(
   controller.setMyAccepting
 );
 
-module.exports = { publicRouter, adminRouter, vendorRouter };
+module.exports = { adminRouter, vendorRouter };
