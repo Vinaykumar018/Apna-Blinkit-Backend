@@ -16,6 +16,7 @@ const env = {
   nodeEnv: process.env.NODE_ENV || "development",
   corsOrigin: process.env.CORS_ORIGIN || "*",
   databaseUrl: process.env.DATABASE_URL || "",
+  databaseSslCaFile: process.env.DATABASE_SSL_CA_FILE || "",
   // No fallback: a missing secret must stop the server, not silently use a known value.
   jwtSecret: process.env.JWT_SECRET || "",
   // Short-lived access token; the app renews it with the refresh token.
@@ -78,6 +79,9 @@ function getEnvProblems({ forSeeder = false } = {}) {
   const isProduction = env.nodeEnv === "production";
 
   if (!env.databaseUrl) problems.push("DATABASE_URL is required.");
+  if (env.databaseSslCaFile && !require("node:fs").existsSync(env.databaseSslCaFile)) {
+    problems.push("DATABASE_SSL_CA_FILE must point to a readable CA certificate file.");
+  }
   if (!env.jwtSecret) problems.push("JWT_SECRET is required.");
   if (!["disabled", "console"].includes(env.otp.provider)) {
     problems.push("OTP_PROVIDER must be 'disabled' or 'console' until an SMS provider is integrated.");

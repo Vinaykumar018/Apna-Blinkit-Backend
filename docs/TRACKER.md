@@ -49,7 +49,7 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ✅ | Request ids and structured logger | Every response has `X-Request-ID`; accepted requests and server errors emit structured JSON using that ID. Request bodies and query strings are not logged. |
 | ⬜ | OpenAPI spec | Docs require one before client integration. [`docs/API.md`](API.md) is the interim contract. |
 | ✅ | CI pipeline | `.github/workflows/ci.yml` runs `npm ci`, database-free tests and a high-severity dependency audit on every push and pull request. Database tests remain a separate opt-in job until a safe CI database is provisioned. |
-| ⬜ | DB TLS certificate check | `src/config/db.js` uses `rejectUnauthorized: false`; needs Supabase CA file. |
+| ✅ | DB TLS certificate check | Remote PostgreSQL connections always use `rejectUnauthorized: true`. `DATABASE_SSL_CA_FILE` can provide the provider CA bundle; localhost stays non-TLS for local development. |
 
 ## Phase 1 — Identity and operational foundations
 

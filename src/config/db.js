@@ -1,4 +1,5 @@
 const { Pool } = require("pg");
+const { readFileSync } = require("node:fs");
 const env = require("./env");
 
 let pool = null;
@@ -6,19 +7,24 @@ let pool = null;
 // Connections kept open even when the server is quiet.
 const WARM_CONNECTIONS = 2;
 
+function sslConfig(databaseUrl = env.databaseUrl, caFile = env.databaseSslCaFile) {
+  const hostname = new URL(databaseUrl).hostname;
+  if (hostname === "localhost" || hostname === "127.0.0.1") return false;
+  return {
+    rejectUnauthorized: true,
+    ...(caFile ? { ca: readFileSync(caFile, "utf8") } : {}),
+  };
+}
+
 function getPool() {
   if (!env.databaseUrl) {
     throw new Error("DATABASE_URL is not configured in environment variables");
   }
 
   if (!pool) {
-    const isLocal =
-      env.databaseUrl.includes("localhost") ||
-      env.databaseUrl.includes("127.0.0.1");
-
     pool = new Pool({
       connectionString: env.databaseUrl,
-      ssl: isLocal ? false : { rejectUnauthorized: false },
+      ssl: sslConfig(),
       // Opening a connection to a hosted database takes 0.5–3 s (TLS), far
       // longer than a query. Keep a few connections open between requests
       // instead of closing them after 10 s idle (the pg default), and send
@@ -82,4 +88,4 @@ async function connectDB() {
   };
 }
 
-module.exports = { getPool, query, withTransaction, connectDB, setPoolForTests };
+module.exports = { getPool, query, withTransaction, connectDB, setPoolForTests, sslConfig };

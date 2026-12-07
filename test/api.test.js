@@ -18,6 +18,7 @@ const serviceAreaRepository = require("../src/modules/serviceArea/serviceArea.re
 const auditRepository = require("../src/modules/audit/audit.repository");
 const categoryRepository = require("../src/modules/category/category.repository");
 const deliveryRepository = require("../src/modules/delivery/delivery.repository");
+const database = require("../src/config/db");
 const cartService = require("../src/modules/cart/cart.service");
 const env = require("../src/config/env");
 const { signAccessToken } = require("../src/utils/jwt");
@@ -507,6 +508,14 @@ test("a missing JWT_SECRET is reported even in development", () => {
   } finally {
     env.jwtSecret = saved;
   }
+});
+
+test("remote database connections verify TLS certificates", () => {
+  assert.equal(database.sslConfig("postgresql://user:pass@localhost:5432/app"), false);
+  assert.deepEqual(
+    database.sslConfig("postgresql://user:pass@db.example.com:5432/app"),
+    { rejectUnauthorized: true }
+  );
 });
 
 test("online payments cannot be configured or offered before integration", () => {

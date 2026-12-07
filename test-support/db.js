@@ -10,13 +10,13 @@ process.env.NODE_ENV = "test";
 
 const { Client } = require("pg");
 const db = require("../src/config/db");
+const env = require("../src/config/env");
 const limiters = require("../src/middlewares/rateLimit.middleware");
 
 async function startRolledBackDatabase() {
-  const local = /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL);
   const client = new Client({
     connectionString: process.env.DATABASE_URL,
-    ssl: local ? false : { rejectUnauthorized: false },
+    ssl: db.sslConfig(process.env.DATABASE_URL, env.databaseSslCaFile),
   });
   await client.connect();
   await client.query("BEGIN");
