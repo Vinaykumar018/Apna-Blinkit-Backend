@@ -6,7 +6,38 @@ rules in the project docs. Update this file in the same commit as the work.
 
 **Status:** ✅ done · 🟡 in progress · ⬜ not started · ⛔ blocked (needs a business decision)
 
-**Branch:** `feat/docs-alignment` · **Last updated:** 2026-12-03
+**Branch:** `feat/docs-alignment` · **Last updated:** 2026-12-07 · **State:** paused, committed and pushed
+
+## Pause handoff
+
+Completed since the previous tracker update:
+
+- Vendor-owned order list/detail, accept, prepare, ready and reject flows, with stock release and audit history.
+- Live admin Orders list/detail/cancel and dashboard counts.
+- Request IDs and structured JSON request/error logging.
+- Backend CI (`npm ci`, tests and high-severity dependency audit).
+- Verified TLS for all remote PostgreSQL connections, with optional `DATABASE_SSL_CA_FILE`.
+- Delivery migration `008_delivery_tasks.sql`, manual admin dispatch, rider accept/reject and multi-stop pickup.
+- Admin Delivery list/detail and rider assignment UI.
+
+Validation at pause: **35 database-free backend tests pass**, lint/type-check and the admin Webpack
+production build pass, and both repositories are clean and pushed. Nine database tests are skipped
+because the only configured hosted database has not been explicitly confirmed as a safe
+non-production test target. Run them only after verifying `DATABASE_URL`; the harness rolls
+back all writes, but must not be pointed at production.
+
+Open work when development resumes:
+
+1. **Delivery completion and proof** — blocked by an owner decision on proof method, privacy
+   retention, failure reasons and the stock handover/deduction point. Do not invent a proof flow.
+2. **Payments** — blocked by D-017 and D-019. Online checkout is intentionally rejected until
+   provider payment can be created and verified.
+3. **Safe database verification** — confirm/provision a non-production database, run migrations
+   and `test:db`, then add a CI database job.
+4. **Customer/vendor/rider Flutter apps** — backend contracts exist for customer commerce,
+   vendor order processing and the implemented rider delivery stages.
+5. **Independent hardening** — OpenAPI, load baseline, backup/restore test, deployment smoke
+   test and incident-response rehearsal.
 
 ## How to run
 
@@ -47,7 +78,7 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ✅ | Request validation helper | `src/utils/schema.js` (rejects unknown fields). |
 | ✅ | Test setup | `test/api.test.js` (no DB), `test/*.db.test.js` (real DB, rolled back). |
 | ✅ | Request ids and structured logger | Every response has `X-Request-ID`; accepted requests and server errors emit structured JSON using that ID. Request bodies and query strings are not logged. |
-| ⬜ | OpenAPI spec | Docs require one before client integration. [`docs/API.md`](API.md) is the interim contract. |
+| ⬜ | OpenAPI spec | Docs require one before client integration. [`docs/API.md`](API.md) is the interim contract. Best next independent backend task after resuming. |
 | ✅ | CI pipeline | `.github/workflows/ci.yml` runs `npm ci`, database-free tests and a high-severity dependency audit on every push and pull request. Database tests remain a separate opt-in job until a safe CI database is provisioned. |
 | ✅ | DB TLS certificate check | Remote PostgreSQL connections always use `rejectUnauthorized: true`. `DATABASE_SSL_CA_FILE` can provide the provider CA bundle; localhost stays non-TLS for local development. |
 
@@ -94,9 +125,9 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ✅ | Backend additions for the panel | `GET /admin/zones`, `GET /admin/zones/:id`, store `zoneNames`/`openDays`, dashboard pending counts. |
 | ⬜ | Edit / disable staff from the panel | Needs finer staff roles first (see Auth). Disable works today through `POST /admin/users/:id/status`. |
 | ⬜ | Panel password reset | Waits for the SMS provider (⛔ D-020); the panel says so. |
-| ⬜ | Remaining panel screens | Switch each to live in `src/lib/live.ts` as its backend phase lands (orders, catalogue, inventory, payments …). |
+| ⬜ | Remaining panel screens | Orders and delivery are now live. Payments, COD, settlements, support, notifications, settings and reports still wait for their backend/business-policy phases. |
 
-## Phase 2 — Catalogue and inventory (**next**)
+## Phase 2 — Catalogue and inventory
 
 | Status | Task | Notes |
 |---|---|---|
@@ -122,7 +153,7 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ⬜ | Vendor quick price/availability update | Vegetable prices change daily; the vendor app needs a fast list to edit price and mark items available. `PATCH /vendor/listings/:id` already supports it. |
 | ✅ | 4 Vendor operations: order queue, accept/reject, ready | `/vendor/orders` lists and fetches only active vendors' own store orders. Vendors accept (`confirmed`), start preparing, mark ready for pickup and reject pending orders with a reason. Every transition is audited; rejection releases held stock without affecting other shops in the checkout. Response-window automation remains pending until the business policy is chosen. |
 | ⬜ | 5 Payments | Provider pending (⛔ D-019). |
-| 🟡 | 6 Delivery: dispatch, assignments, proof | Migration `008_delivery_tasks.sql` creates one task per checkout and an ordered pickup stop per shop. Admin can assign/reassign only after all shops are ready and only to active, online riders in the service area. Riders can list, accept, reject and confirm each pickup. After the final stop, every store order moves to `out_for_delivery` in one transaction. Completion proof remains pending. |
+| 🟡 | 6 Delivery: dispatch, assignments, proof | Migration `008_delivery_tasks.sql` creates one task per checkout and an ordered pickup stop per shop. Admin can assign/reassign only after all shops are ready and only to active, online riders in the service area. Riders can list, accept, reject and confirm each pickup. After the final stop, every store order moves to `out_for_delivery` in one transaction. Completion/proof is deliberately paused pending owner policy for method, retention, failure reasons and stock deduction. |
 | ⬜ | 7 Admin finance: COD, ledgers, settlements, support, reports | Commission, payout, COD rules pending (⛔ D-012, D-015, D-017). |
 | ⬜ | 8 Pilot readiness | Security review, backups, load test. |
 
@@ -133,3 +164,7 @@ D-016 rider earnings · D-017 COD policy · D-018 cancellation/refund · D-019 p
 provider · D-020 OTP/SMS provider · D-021 village schedule · D-027 shop order ·
 D-028 loose produce weight. Until decided, code uses
 configuration with a safe disabled default and never hard-codes a value.
+
+Additional unregistered operational decisions needed before Phase 6 completion:
+proof-of-delivery method and retention, delivery failure outcomes, vendor response
+window, and the point at which reserved stock becomes a sale deduction.
