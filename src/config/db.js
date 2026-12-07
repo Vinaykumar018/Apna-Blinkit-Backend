@@ -1,5 +1,6 @@
 const { Pool } = require("pg");
 const { readFileSync } = require("node:fs");
+const path = require("node:path");
 const env = require("./env");
 
 let pool = null;
@@ -7,12 +8,23 @@ let pool = null;
 // Connections kept open even when the server is quiet.
 const WARM_CONNECTIONS = 2;
 
+const BACKEND_ROOT = path.resolve(__dirname, "../..");
+// Supabase signs database certificates with its own root CA, which Node does not trust by default.
+const SUPABASE_CA_FILE = path.join(BACKEND_ROOT, "certs", "supabase-prod-ca-2021.crt");
+
+function caFileFor(hostname, caFile) {
+  if (caFile) return path.resolve(BACKEND_ROOT, caFile);
+  if (/\.supabase\.(com|co)$/.test(hostname)) return SUPABASE_CA_FILE;
+  return null;
+}
+
 function sslConfig(databaseUrl = env.databaseUrl, caFile = env.databaseSslCaFile) {
   const hostname = new URL(databaseUrl).hostname;
   if (hostname === "localhost" || hostname === "127.0.0.1") return false;
+  const file = caFileFor(hostname, caFile);
   return {
     rejectUnauthorized: true,
-    ...(caFile ? { ca: readFileSync(caFile, "utf8") } : {}),
+    ...(file ? { ca: readFileSync(file, "utf8") } : {}),
   };
 }
 

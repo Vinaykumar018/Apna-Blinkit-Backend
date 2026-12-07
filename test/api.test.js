@@ -539,6 +539,9 @@ test("remote database connections verify TLS certificates", () => {
     database.sslConfig("postgresql://user:pass@db.example.com:5432/app"),
     { rejectUnauthorized: true }
   );
+  const supabase = database.sslConfig("postgresql://user:pass@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres");
+  assert.equal(supabase.rejectUnauthorized, true);
+  assert.match(supabase.ca, /BEGIN CERTIFICATE/);
 });
 
 test("online payments cannot be configured or offered before integration", () => {

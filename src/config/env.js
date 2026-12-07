@@ -79,7 +79,10 @@ function getEnvProblems({ forSeeder = false } = {}) {
   const isProduction = env.nodeEnv === "production";
 
   if (!env.databaseUrl) problems.push("DATABASE_URL is required.");
-  if (env.databaseSslCaFile && !require("node:fs").existsSync(env.databaseSslCaFile)) {
+  if (
+    env.databaseSslCaFile &&
+    !require("node:fs").existsSync(require("node:path").resolve(__dirname, "../..", env.databaseSslCaFile))
+  ) {
     problems.push("DATABASE_SSL_CA_FILE must point to a readable CA certificate file.");
   }
   if (!env.jwtSecret) problems.push("JWT_SECRET is required.");
