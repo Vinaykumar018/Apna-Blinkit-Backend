@@ -52,5 +52,6 @@ function imageBody(req, res, next) {
     return next();
   });
 }
+imageBody.openapi = { binaryBody: { types: Object.keys(TYPES) } };
 
 module.exports = { imageBody, detectImage };

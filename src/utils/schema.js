@@ -127,7 +127,7 @@ function validationError(errors) {
 
 /** Validate req.body. With { partial: true } every field is optional (PATCH). */
 function body(fields, { partial = false } = {}) {
-  return (req, res, next) => {
+  const middleware = (req, res, next) => {
     const input = req.body;
     if (!input || typeof input !== "object" || Array.isArray(input)) {
       return next(validationError([{ field: null, message: "Request body must be a JSON object" }]));
@@ -140,11 +140,14 @@ function body(fields, { partial = false } = {}) {
     req.body = value;
     return next();
   };
+  // Read by src/docs/openapi.js to describe the request.
+  middleware.openapi = { body: { fields, partial } };
+  return middleware;
 }
 
 /** Validate the query string; numbers and booleans arrive as text and are converted. */
 function query(fields) {
-  return (req, res, next) => {
+  const middleware = (req, res, next) => {
     const input = {};
     for (const [key, raw] of Object.entries(req.query || {})) {
       const spec = fields[key];
@@ -163,16 +166,20 @@ function query(fields) {
     req.validQuery = value;
     return next();
   };
+  middleware.openapi = { query: fields };
+  return middleware;
 }
 
 /** Route ids must be UUIDs; anything else cannot exist, so it is a 404. */
 function idParam(...names) {
-  return (req, res, next) => {
+  const middleware = (req, res, next) => {
     for (const name of names) {
       if (!isUuid(req.params[name])) return next(new ApiError(404, "Record not found"));
     }
     return next();
   };
+  middleware.openapi = { uuidParams: names };
+  return middleware;
 }
 
 /** Shared pagination fields for list endpoints (bounded page size). */

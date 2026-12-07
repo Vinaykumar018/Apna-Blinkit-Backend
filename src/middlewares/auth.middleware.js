@@ -39,17 +39,20 @@ async function authenticate(req, res, next) {
   };
   return next();
 }
+authenticate.openapi = { auth: true };
 
 /**
  * Restrict access to users with one of the allowed roles.
  */
 function authorizeRoles(...allowedRoles) {
-  return (req, res, next) => {
+  const middleware = (req, res, next) => {
     if (!req.user || !allowedRoles.includes(req.user.role)) {
       return next(new ApiError(403, "Access denied: insufficient permissions", [], "FORBIDDEN"));
     }
     return next();
   };
+  middleware.openapi = { roles: allowedRoles };
+  return middleware;
 }
 
 /** Shorthand: signed in and holding one of these roles. */

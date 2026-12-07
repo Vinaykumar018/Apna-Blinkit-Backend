@@ -35,6 +35,23 @@ hold more shops than one checkout allows), `PRICE_CHANGED` (409, the total is no
   otherwise the server creates one. Request logs and server errors use the same ID without
   logging request bodies or query strings.
 
+**OpenAPI.** [`openapi.json`](openapi.json) is the machine-readable version of this contract
+(OpenAPI 3.1), generated from the server's own routes and validators by `npm run openapi`.
+Import it into Postman or Swagger Editor, or generate a typed client for the apps from it.
+Descriptions below are copied into it, so keep every endpoint in a table here. A test fails
+when the file is out of date or an endpoint has no description.
+
+## Health checks
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/` | Public. API name and environment. |
+| GET | `/health` | Public. The process is up (`uptime`). |
+| GET | `/health/db` | Public. The database answers (`dbTime`). |
+| GET | `/api/v1/auth/health` | Public. Auth module is up; `otpEnabled` says whether SMS codes are switched on. |
+| GET | `/api/v1/admin/health` | Public. Admin module is up. |
+| GET | `/api/v1/delivery/health` | Public. Delivery module is up. |
+
 ## Authentication
 
 Send `Authorization: Bearer <accessToken>`.
@@ -98,7 +115,7 @@ Wrong password or unknown account: `INVALID_CREDENTIALS` (401).
 |---|---|---|
 | GET | `/customer/addresses` | Own addresses, default first. Each has `zoneName`, `serviceAreaName`, `deliveryMode`, `isServiceable`. |
 | POST | `/customer/addresses` | `{addressLine, zoneId, label?, recipientName?, phone?, landmark?, latitude?, longitude?, isDefault?}`. Name and phone default to the customer's. The first address is the default. Up to 20. |
-| GET | `/customer/addresses/:id` | |
+| GET | `/customer/addresses/:id` | One own address. Someone else's is 404. |
 | PATCH | `/customer/addresses/:id` | Same fields, all optional. |
 | POST | `/customer/addresses/:id/default` | Make this the default. |
 | DELETE | `/customer/addresses/:id` | Deleting the default makes the newest one the default. |
@@ -214,7 +231,7 @@ Every change is written to the audit log.
 | PATCH | `/admin/service-areas/:id` | `{name?, state?, isActive?}`; going live needs an active zone. |
 | POST | `/admin/service-areas/:id/zones` | `{name, zoneType: town\|village, deliveryMode?, pincode?}`. |
 | GET | `/admin/zones` | Every zone with `serviceAreaName`. `?serviceAreaId&zoneType&isActive&search&page&pageSize`. |
-| GET | `/admin/zones/:zoneId` | |
+| GET | `/admin/zones/:zoneId` | One zone with its `serviceAreaName`. |
 | PATCH | `/admin/zones/:zoneId` | `{name?, zoneType?, deliveryMode?, pincode?, isActive?}`. |
 | GET | `/admin/vendors` | `?status&search&page&pageSize`. |
 | POST | `/admin/vendors` | `{businessName, ownerName, phone, email?, gstin?, userId?}`. |
@@ -230,11 +247,11 @@ Every change is written to the audit log.
 | POST | `/admin/stores/:id/status` | `{status, reason?}`; going live returns `NOT_READY` with what is missing. |
 | PATCH | `/admin/stores/:id/accepting` | `{isAcceptingOrders}`. |
 | GET | `/admin/delivery-partners` | `?status&serviceAreaId&isOnline&search&page&pageSize`. |
-| GET | `/admin/delivery-partners/:id` | |
+| GET | `/admin/delivery-partners/:id` | One rider: town, vehicle, approval `status` and `isOnline`. |
 | PATCH | `/admin/delivery-partners/:id` | `{serviceAreaId?, vehicleType?, vehicleNumber?}`. |
 | POST | `/admin/delivery-partners/:id/status` | `{status, reason?}`. |
 | GET | `/admin/users` | `?role&isActive&search&page&pageSize`. |
-| GET | `/admin/users/:id` | |
+| GET | `/admin/users/:id` | One account; a vendor account also carries its `vendor` record. |
 | POST | `/admin/users/:id/status` | `{isActive, reason?}`; customers and staff only, never yourself. |
 | POST | `/admin/users/:id/sessions/revoke` | Sign a user out everywhere. |
 | GET | `/admin/users/:id/addresses` | A customer's saved addresses, for support. |
@@ -242,7 +259,7 @@ Every change is written to the audit log.
 | GET | `/admin/audit-logs` | `?entityType&entityId&actorId&page&pageSize`. |
 | GET | `/admin/categories` | Whole tree with `parentName`, `productCount`, `activeProductCount`, `imageUrl`. |
 | POST | `/admin/categories` | `{name, parentId?, sortOrder?}`. Two levels only. |
-| GET | `/admin/categories/:id` | |
+| GET | `/admin/categories/:id` | One category, with the same fields as the tree. |
 | PATCH | `/admin/categories/:id` | `{name?, parentId?, sortOrder?, isActive?}`. Switching off needs no active products or subcategories (`NOT_READY`). |
 | PUT | `/admin/categories/:id/image` | Sets the category's one picture (replaces any earlier one). The body is the image file itself — see "Images" below. |
 | DELETE | `/admin/categories/:id/image` | Removes the picture. 409 when there is none. |
@@ -258,7 +275,7 @@ Every change is written to the audit log.
 | GET | `/admin/variants` | Pack sizes with `productName`, for pickers. `?search&isActive&page&pageSize`. |
 | GET | `/admin/listings` | `?storeId&productId&variantId&search&isAvailable&isActive&stockMode&lowStock&inStock&page&pageSize` (`inStock` = tracked listings with / without free stock). Rows carry store, product and pack names, `pricePaise`, `mrpPaise`, `stockMode`, `isSellable`, `updatedByName`, and for `tracked` listings `onHand`, `reserved`, `availableQuantity` (null when untracked), `lowStockThreshold`, `isLowStock`. A tracked listing is sellable only with `availableQuantity > 0`. |
 | POST | `/admin/stores/:id/listings` | `{variantId, pricePaise, mrpPaise?, stockMode?: tracked\|untracked, isAvailable?}`. One listing per pack size per store. Hubs default to `tracked`. |
-| GET | `/admin/listings/:id` | |
+| GET | `/admin/listings/:id` | One listing: price, MRP, stock mode, stock figures (`onHand`, `reserved`, `availableQuantity`) and `isSellable`. |
 | PATCH | `/admin/listings/:id` | `{pricePaise?, mrpPaise?, stockMode?, isAvailable?, isActive?, lowStockThreshold?}`. Price never above MRP. `lowStockThreshold` null = no warning. |
 | GET | `/admin/listings/:id/stock-movements` | Stock history, newest first; `?type&page&pageSize`. Rows carry `type`, `onHandChange`, `reservedChange`, `onHandAfter`, `reservedAfter`, `reason`, `referenceText`, `actorName`. |
 | POST | `/admin/listings/:id/stock-movements` | `{type, quantity, reason, reference?}`. `type`: `opening_balance` (once), `purchase_receipt`, `return_restock` (add, quantity ≥ 1); `damage`, `expiry_wastage` (remove, quantity ≥ 1); `manual_adjustment` (signed, ≠ 0); `stock_count` (quantity = counted total). Reason required. Only for `tracked` listings, otherwise `NOT_READY`. Taking stock below 0 or below what is held for orders returns `INSUFFICIENT_STOCK`. Returns `{movement, listing}`. |
