@@ -300,6 +300,12 @@ test("delivery pickup rejects rider requests before an assigned task exists", as
   }
 });
 
+test("completing a delivery needs a delivery code from the assigned rider only", async () => {
+  const path = "/api/v1/delivery/tasks/00000000-0000-4000-8000-000000000001/deliver";
+  assert.equal((await call("POST", path, { token: rider, body: {} })).status, 400, "code required");
+  assert.equal((await call("POST", path, { token: customer, body: { otp: "1234" } })).status, 403);
+});
+
 // ---------------------------------------------------------------- login and registration
 
 const login = (body) => call("POST", "/api/v1/auth/login", { body: { app: "customer", ...body } });
@@ -502,21 +508,24 @@ test("a migration checked out with Windows line endings is not seen as edited", 
 // ---------------------------------------------------------------- configuration
 
 test("production refuses weak or missing settings", () => {
-  const saved = { ...env, adminSeed: { ...env.adminSeed } };
+  const saved = { ...env, adminSeed: { ...env.adminSeed }, delivery: { ...env.delivery } };
   try {
     env.nodeEnv = "production";
     env.jwtSecret = "change-this-secret";
     env.corsOrigin = "*";
     env.adminSeed.password = "change-this-password";
+    env.delivery.otpMode = "static";
     const problems = env.getEnvProblems({ forSeeder: true }).join("\n");
     assert.match(problems, /JWT_SECRET/);
     assert.match(problems, /CORS_ORIGIN/);
     assert.match(problems, /ADMIN_PASSWORD/);
+    assert.match(problems, /DELIVERY_OTP_MODE=static/);
     assert.doesNotMatch(problems, /change-this/);
 
     env.jwtSecret = "x".repeat(40);
     env.corsOrigin = "https://admin.example.com";
     env.adminSeed.password = "a-long-strong-password";
+    env.delivery.otpMode = "disabled";
     assert.deepEqual(env.getEnvProblems({ forSeeder: true }), []);
   } finally {
     Object.assign(env, saved);

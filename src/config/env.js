@@ -61,6 +61,14 @@ const env = {
     // Technical limit on one cart line, not a business rule.
     maxQuantityPerItem: Number(process.env.MAX_QUANTITY_PER_ITEM) || 50,
   },
+  // Delivery completion proof. "static" is a pilot placeholder: every delivery uses the same code.
+  delivery: {
+    // static | disabled
+    otpMode: process.env.DELIVERY_OTP_MODE || "static",
+    staticOtp: process.env.DELIVERY_STATIC_OTP || "1234",
+    otpMaxAttempts: Number(process.env.DELIVERY_OTP_MAX_ATTEMPTS) || 5,
+    otpLockMinutes: Number(process.env.DELIVERY_OTP_LOCK_MINUTES) || 15,
+  },
   adminSeed: {
     name: process.env.ADMIN_NAME || "Super Admin",
     email: process.env.ADMIN_EMAIL || "admin@apnablinkit.com",
@@ -113,6 +121,13 @@ function getEnvProblems({ forSeeder = false } = {}) {
     problems.push("MAX_SHOPS_PER_CHECKOUT must be a whole number of at least 1.");
   }
 
+  if (!["static", "disabled"].includes(env.delivery.otpMode)) {
+    problems.push("DELIVERY_OTP_MODE must be 'static' or 'disabled' until per-order delivery codes are built.");
+  }
+  if (env.delivery.otpMode === "static" && !/^\d{4,6}$/.test(env.delivery.staticOtp)) {
+    problems.push("DELIVERY_STATIC_OTP must be 4 to 6 digits.");
+  }
+
   if (isProduction) {
     if (env.storage.driver === "memory") {
       problems.push("STORAGE_DRIVER=memory keeps files in memory and must not be used in production.");
@@ -122,6 +137,11 @@ function getEnvProblems({ forSeeder = false } = {}) {
     }
     if (env.otp.provider === "console") {
       problems.push("OTP_PROVIDER=console prints codes in the log and must not be used in production.");
+    }
+    if (env.delivery.otpMode === "static") {
+      problems.push(
+        "DELIVERY_OTP_MODE=static gives every delivery the same code and must not be used in production."
+      );
     }
     if (env.corsOrigin === "*") {
       problems.push("CORS_ORIGIN must list the allowed origins in production, not '*'.");

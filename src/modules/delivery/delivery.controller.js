@@ -56,4 +56,9 @@ async function pickup(req, res) {
   return sendSuccess(res, { message: "Pickup confirmed", data: task });
 }
 
-module.exports = { health, list, getById, assign, listAssigned, accept, reject, pickup };
+async function deliver(req, res) {
+  const task = await service.deliver(req.params.id, req.user.id, req.body.otp);
+  return sendSuccess(res, { message: "Delivered", data: task });
+}
+
+module.exports = { health, list, getById, assign, listAssigned, accept, reject, pickup, deliver };

@@ -1,7 +1,11 @@
 const ApiError = require("../../utils/ApiError");
 const { withTransaction } = require("../../config/db");
+const env = require("../../config/env");
 const auditRepository = require("../audit/audit.repository");
 const riderRepository = require("../rider/rider.repository");
+const orderRepository = require("../order/order.repository");
+const { recordMovement } = require("../inventory/inventory.service");
+const otpService = require("./otp.service");
 const repo = require("./delivery.repository");
 
 async function assign(taskId, riderId, actorId, reason) {
@@ -115,4 +119,62 @@ async function pickup(taskId, stopId, riderId) {
   });
 }
 
-module.exports = { assign, accept, reject, pickup };
+/**
+ * The rider hands over the goods and types the customer's delivery code.
+ * Held stock becomes a sale here (provisional deduction point: confirmed delivery).
+ */
+async function deliver(taskId, riderId, otp) {
+  if (!otpService.isEnabled()) {
+    throw new ApiError(409, "Delivery confirmation is switched off on the server", [], "NOT_READY");
+  }
+
+  const outcome = await withTransaction(async (db) => {
+    const before = await repo.findTask(taskId, db, { lock: true });
+    if (!before || before.riderId !== riderId) throw new ApiError(404, "Delivery task not found");
+    if (before.status !== "out_for_delivery") {
+      throw new ApiError(409, "Collect every shop's order before completing the delivery", [], "CONFLICT");
+    }
+    if (before.otpLocked) return { locked: true };
+    // A wrong code returns instead of throwing, so the attempt count is committed.
+    if (!otpService.matches(before, otp)) return { locked: await repo.recordOtpFailure(taskId, env.delivery, db), wrong: true };
+
+    for (const hold of await repo.lockHeldReservations(taskId, db)) {
+      await recordMovement(db, {
+        storeId: hold.storeId,
+        variantId: hold.variantId,
+        type: "sale_deduction",
+        onHandChange: -hold.quantity,
+        reservedChange: -hold.quantity,
+        reason: `Delivered with order ${hold.orderNumber}`,
+        referenceType: "order",
+        referenceId: hold.orderId,
+        actorId: riderId,
+      });
+      await orderRepository.closeReservation(hold.id, "consumed", db);
+    }
+    await repo.markDelivered(taskId, riderId, otpService.proofMethod(), db);
+
+    const after = await repo.findTask(taskId, db);
+    await auditRepository.record(db, {
+      actorId: riderId,
+      action: "delivery.deliver",
+      entityType: "delivery_task",
+      entityId: taskId,
+      before,
+      after,
+    });
+    return { task: after };
+  });
+
+  if (outcome.locked) {
+    const message = `Too many wrong codes. Try again in ${env.delivery.otpLockMinutes} minutes or call support.`;
+    throw new ApiError(429, message, [{ field: "otp", message }], "TOO_MANY_ATTEMPTS");
+  }
+  if (outcome.wrong) {
+    const message = "The delivery code is not correct";
+    throw new ApiError(400, message, [{ field: "otp", message }], "INVALID_OTP");
+  }
+  return outcome.task;
+}
+
+module.exports = { assign, accept, reject, pickup, deliver };

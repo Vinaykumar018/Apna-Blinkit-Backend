@@ -6,37 +6,42 @@ rules in the project docs. Update this file in the same commit as the work.
 
 **Status:** ✅ done · 🟡 in progress · ⬜ not started · ⛔ blocked (needs a business decision)
 
-**Branch:** `feat/docs-alignment` · **Last updated:** 2026-12-07 · **State:** paused, committed and pushed
+**Branch:** `feat/docs-alignment` · **Last updated:** 2026-12-07 · **State:** active
 
-## Pause handoff
+## Current status and handoff
 
-Completed since the previous tracker update:
+Completed on 2026-12-07:
 
 - Vendor-owned order list/detail, accept, prepare, ready and reject flows, with stock release and audit history.
 - Live admin Orders list/detail/cancel and dashboard counts.
 - Request IDs and structured JSON request/error logging.
 - Backend CI (`npm ci`, tests and high-severity dependency audit).
-- Verified TLS for all remote PostgreSQL connections, with optional `DATABASE_SSL_CA_FILE`.
+- Verified TLS for all remote PostgreSQL connections. Supabase hosts trust the bundled official
+  Supabase Root 2021 CA automatically; `DATABASE_SSL_CA_FILE` overrides it for another provider.
 - Delivery migration `008_delivery_tasks.sql`, manual admin dispatch, rider accept/reject and multi-stop pickup.
 - Admin Delivery list/detail and rider assignment UI.
+- Delivery completion with a **static delivery code** (owner decision 2026-12-07: OTP proof, dummy/static
+  for now, real per-order code later). Migration `009_delivery_proof.sql`.
 
-Validation at pause: **35 database-free backend tests pass**, lint/type-check and the admin Webpack
-production build pass, and both repositories are clean and pushed. Nine database tests are skipped
-because the only configured hosted database has not been explicitly confirmed as a safe
-non-production test target. Run them only after verifying `DATABASE_URL`; the harness rolls
-back all writes, but must not be pointed at production.
+Validation: database-free tests pass, and the owner confirmed the `.env` database is a
+development database (2026-12-07). Migrations `008` and `009` are applied there, and the full
+`npm run test:db` suite passes, including the new `test/delivery.db.test.js` (checkout → dispatch →
+pickup → wrong-code lockout → delivery → stock sale). Never point `test:db` at production.
 
-Open work when development resumes:
+Open work:
 
-1. **Delivery completion and proof** — blocked by an owner decision on proof method, privacy
-   retention, failure reasons and the stock handover/deduction point. Do not invent a proof flow.
-2. **Payments** — blocked by D-017 and D-019. Online checkout is intentionally rejected until
-   provider payment can be created and verified.
-3. **Safe database verification** — confirm/provision a non-production database, run migrations
-   and `test:db`, then add a CI database job.
-4. **Customer/vendor/rider Flutter apps** — backend contracts exist for customer commerce,
-   vendor order processing and the implemented rider delivery stages.
-5. **Independent hardening** — OpenAPI, load baseline, backup/restore test, deployment smoke
+1. **Real delivery code** — replace the static code in `src/modules/delivery/otp.service.js` with a
+   per-checkout generated code (store a hash, show it to the customer, consider SMS once D-020 is chosen).
+   Needed before production: the server refuses `DELIVERY_OTP_MODE=static` when `NODE_ENV=production`.
+2. **Failed-delivery outcomes** — customer unreachable, refused, wrong address: what happens to the
+   goods, stock and COD. Needs an owner decision (docs 01/03 §6) before it is built.
+3. **Payments** — blocked by D-017 and D-019. Online checkout is intentionally rejected until
+   provider payment can be created and verified. COD orders stay `paymentStatus: pending` after delivery
+   until the COD collection/handover flow (D-017) exists.
+4. **CI database job** — run `test:db` in CI against a dedicated, disposable database.
+5. **Customer/vendor/rider Flutter apps** — backend contracts exist for customer commerce,
+   vendor order processing and the full rider delivery flow.
+6. **Independent hardening** — OpenAPI, load baseline, backup/restore test, deployment smoke
    test and incident-response rehearsal.
 
 ## How to run
@@ -140,7 +145,7 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ✅ | Inventory balances and stock movements | Migration `005_inventory.sql`, `src/modules/inventory/`. Per store and pack size, for `tracked` listings only. Every change is a row in `stock_movements` (actor, reason, reference, balance after); rows cannot be edited or deleted. Database checks keep `on_hand ≥ reserved ≥ 0`. `inventory.service.recordMovement` locks the balance row and is what reservations will use. Tracked listings sell only while stock is free. Optional low-stock level per listing. |
 | ✅ | Inventory screen in the panel | Inventory page: counted stock (with in / low / out of stock filter) and all stock movements. Listing edit page: stock figures, "Save entry" form (received, count, damaged, expired, returned, correction) and history. Stock column on listings; Stock mode and low-stock level on the listing form. Backend added `inStock` filter on listings and `search` on stock movements. |
 | ✅ | Stock reservations | Placing a checkout holds counted stock per line (`reservation` movement + `stock_reservations` row), in a fixed store/pack order so two checkouts never deadlock; cancelling gives it back (`reservation_release`). Row locks and database checks stop overselling; the test reserves the last pack for two customers one after the other (a true two-connection race cannot run inside the rolled-back test database). |
-| ⬜ | Stock hold expiry and sale deduction | When an unconfirmed hold expires and when held stock becomes a `sale_deduction` (at handover to the rider?) are business policy (docs 05/03); not coded yet. |
+| 🟡 | Stock hold expiry and sale deduction | **Sale deduction done (provisional):** held stock becomes a `sale_deduction` and the reservation closes as `consumed` when the rider confirms delivery with the code. Chosen because it is the one moment the goods have certainly left; move it in `delivery.service.deliver` if the owner prefers handover to the rider. **Hold expiry** for orders never confirmed is still business policy (docs 05/03) and not coded. |
 | ✅ | Category tree admin (create, rename, move, reorder, switch off) | `src/modules/category/`, `/admin/categories`. Two levels; cannot switch off while it has active products or subcategories. |
 | ✅ | Customer catalogue (shop-first browse) | `src/modules/catalogue/`: `GET /stores?zoneId=`, `GET /stores/:id`, `GET /stores/:id/products`, `GET /search?q=&zoneId=` (D-026). Shops with nothing on the shelf are hidden. Replaces the old public store list. Shop order still pending D-027 (one place: `STORE_ORDER` in `catalogue.repository.js`). |
 
@@ -153,7 +158,7 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ⬜ | Vendor quick price/availability update | Vegetable prices change daily; the vendor app needs a fast list to edit price and mark items available. `PATCH /vendor/listings/:id` already supports it. |
 | ✅ | 4 Vendor operations: order queue, accept/reject, ready | `/vendor/orders` lists and fetches only active vendors' own store orders. Vendors accept (`confirmed`), start preparing, mark ready for pickup and reject pending orders with a reason. Every transition is audited; rejection releases held stock without affecting other shops in the checkout. Response-window automation remains pending until the business policy is chosen. |
 | ⬜ | 5 Payments | Provider pending (⛔ D-019). |
-| 🟡 | 6 Delivery: dispatch, assignments, proof | Migration `008_delivery_tasks.sql` creates one task per checkout and an ordered pickup stop per shop. Admin can assign/reassign only after all shops are ready and only to active, online riders in the service area. Riders can list, accept, reject and confirm each pickup. After the final stop, every store order moves to `out_for_delivery` in one transaction. Completion/proof is deliberately paused pending owner policy for method, retention, failure reasons and stock deduction. |
+| 🟡 | 6 Delivery: dispatch, assignments, proof | Migration `008_delivery_tasks.sql` creates one task per checkout and an ordered pickup stop per shop. Admin can assign/reassign only after all shops are ready and only to active, online riders in the service area. Riders can list, accept, reject and confirm each pickup; after the final stop every store order is `out_for_delivery`. Migration `009_delivery_proof.sql` + `POST /delivery/tasks/:id/deliver`: the rider enters the customer's delivery code (static for now), wrong codes lock the task, and success delivers every store order and records the stock sale. Tests: `test/delivery.db.test.js`. **Still open:** real per-order code, failed-delivery outcomes. |
 | ⬜ | 7 Admin finance: COD, ledgers, settlements, support, reports | Commission, payout, COD rules pending (⛔ D-012, D-015, D-017). |
 | ⬜ | 8 Pilot readiness | Security review, backups, load test. |
 
@@ -165,6 +170,7 @@ provider · D-020 OTP/SMS provider · D-021 village schedule · D-027 shop order
 D-028 loose produce weight. Until decided, code uses
 configuration with a safe disabled default and never hard-codes a value.
 
-Additional unregistered operational decisions needed before Phase 6 completion:
-proof-of-delivery method and retention, delivery failure outcomes, vendor response
-window, and the point at which reserved stock becomes a sale deduction.
+Other operational decisions still needed (not yet in the decision register):
+delivery failure outcomes, vendor response window, and stock-hold expiry. Decided 2026-12-07:
+proof of delivery is a customer OTP (static placeholder for now); sale deduction at confirmed
+delivery is a provisional default.

@@ -4,13 +4,25 @@ const { pageMeta } = require("../../utils/rows");
 const vendorRepository = require("../vendor/vendor.repository");
 const repo = require("./order.repository");
 const service = require("./order.service");
+const deliveryRepository = require("../delivery/delivery.repository");
+const deliveryOtp = require("../delivery/otp.service");
+
+const OTP_HIDDEN_STATUSES = ["delivered", "failed", "cancelled"];
 
 /** A checkout with its address, totals and every store order with items. */
 async function checkoutDetail(checkoutId) {
   const checkout = await repo.findCheckout(checkoutId);
   const orders = await repo.checkoutOrders(checkoutId);
   const withItems = await Promise.all(orders.map(async (o) => ({ ...o, items: await repo.orderItems(o.id) })));
-  return { ...checkout, orders: withItems };
+  const task = await deliveryRepository.findByCheckout(checkoutId);
+  // The customer tells this code to the rider at the door; it is never shown to riders.
+  const delivery = task && {
+    status: task.status,
+    riderName: task.riderName,
+    deliveredAt: task.completedAt,
+    otp: OTP_HIDDEN_STATUSES.includes(task.status) ? null : deliveryOtp.codeFor(task),
+  };
+  return { ...checkout, orders: withItems, delivery: delivery || null };
 }
 
 // ---------------------------------------------------------------- customer

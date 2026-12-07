@@ -50,6 +50,13 @@ router.post(
   idParam("stopId"),
   controller.pickup
 );
+router.post(
+  "/tasks/:id/deliver",
+  requireRoles("delivery_partner"),
+  idParam("id"),
+  body({ otp: { type: "string", required: true, min: 4, max: 6 } }),
+  controller.deliver
+);
 
 const adminRouter = express.Router();
 adminRouter.get(

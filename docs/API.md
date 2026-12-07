@@ -23,7 +23,8 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 `INSUFFICIENT_STOCK` (409, stock would go below zero or below what is held for orders),
 `NOT_AVAILABLE` (409, the item cannot be bought now), `TOO_MANY_SHOPS` (409, the cart would
 hold more shops than one checkout allows), `PRICE_CHANGED` (409, the total is not the one the customer saw),
-`TOO_MANY_REQUESTS` (429), `INTERNAL_ERROR` (500).
+`TOO_MANY_REQUESTS` (429), `TOO_MANY_ATTEMPTS` (429, too many wrong delivery codes),
+`INVALID_OTP` (400), `INTERNAL_ERROR` (500).
 
 - Unknown body fields are rejected (400).
 - Lists take `page` (default 1) and `pageSize` (default 20, max 100), and return
@@ -120,7 +121,7 @@ payment, one delivery fee, one rider) with **one order per shop**.
 | POST | `/customer/checkout/quote` | `{addressId}` (own, deliverable address). Returns the cart for that address plus `deliveryFeePaise`, `totalPaise`, `minOrderPaise`, `paymentMethods`, `canPlace` and `blockers: [{code, message}]`. |
 | POST | `/customer/checkout` | `{addressId, paymentMethod, expectedTotalPaise, idempotencyKey}`. Places the order. 201 with the checkout, its address copy, totals and `orders` (each with `items`). The same `idempotencyKey` again returns the same checkout with 200, so a double tap or retry never orders twice. |
 | GET | `/customer/orders` | Own checkouts, newest first, each with a short `orders` list. |
-| GET | `/customer/orders/:id` | One own checkout with its orders and items. Someone else's is 404. |
+| GET | `/customer/orders/:id` | One own checkout with its orders and items, plus `delivery: {status, riderName, deliveredAt, otp}` (`otp` is the code to give the rider; `null` once the delivery ends). Someone else's is 404. |
 
 **Line problems** (`items[].problems[].code`): `unavailable`, `not_enough_stock`.
 **Shop problems** (`stores[].problems[].code`): `store_closed`, `not_delivering_here`.
@@ -181,9 +182,16 @@ Admin dispatch is available only after every shop has marked its order `ready_fo
 | POST | `/delivery/tasks/:id/accept` | Accepts an assigned task. |
 | POST | `/delivery/tasks/:id/reject` | `{reason}` rejects an assigned task, returns it to the unassigned queue and preserves assignment history. |
 | POST | `/delivery/tasks/:id/stops/:stopId/pickup` | Confirms one shop pickup. After the final stop, every store order moves to `out_for_delivery` in one transaction. Duplicate stop confirmation is 409. |
+| POST | `/delivery/tasks/:id/deliver` | `{otp}` (4–6 characters) — the code the customer reads out at the door. Only for `out_for_delivery`. A wrong code is 400 `INVALID_OTP`; after `DELIVERY_OTP_MAX_ATTEMPTS` (default 5) wrong codes the task is locked for `DELIVERY_OTP_LOCK_MINUTES` (default 15): 429 `TOO_MANY_ATTEMPTS`. On success every store order becomes `delivered`, held stock becomes a `sale_deduction`, and the task records `proofMethod`. |
 
-Delivery completion and proof actions are intentionally not exposed until their operational
-policy is decided. Customer details are returned only through an assigned rider task.
+**Delivery code (pilot).** `DELIVERY_OTP_MODE=static` (default) uses one code for every delivery,
+`DELIVERY_STATIC_OTP` (default `1234`). It is a placeholder, so the server refuses to start with it in
+production. The customer sees it as `delivery.otp` on `GET /customer/orders/:id` until the delivery
+ends; riders never receive it. `DELIVERY_OTP_MODE=disabled` switches delivery completion off.
+Replacing it with a per-checkout code only changes `src/modules/delivery/otp.service.js`.
+
+Failed-delivery outcomes (customer unreachable, refused, wrong address) are not built yet; an
+admin can still cancel a store order that has not left with the rider.
 
 ## Rider app (role `delivery_partner`)
 
