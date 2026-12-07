@@ -17,9 +17,8 @@ const riderRepository = require("../src/modules/rider/rider.repository");
 const serviceAreaRepository = require("../src/modules/serviceArea/serviceArea.repository");
 const auditRepository = require("../src/modules/audit/audit.repository");
 const categoryRepository = require("../src/modules/category/category.repository");
-const orderRepository = require("../src/modules/order/order.repository");
-const cartRepository = require("../src/modules/cart/cart.repository");
 const deliveryRepository = require("../src/modules/delivery/delivery.repository");
+const cartService = require("../src/modules/cart/cart.service");
 const env = require("../src/config/env");
 const { signAccessToken } = require("../src/utils/jwt");
 const app = require("../src/app");
@@ -41,7 +40,6 @@ const customer = tokenFor(2);
 const rider = tokenFor(3);
 
 let created = [];
-let lastOrderFilters = null;
 
 // No database: transactions are no-ops, and any other SQL fails loudly.
 const unexpectedQuery = async (text) => {
@@ -97,10 +95,6 @@ categoryRepository.create = async ({ name }) => {
   return id;
 };
 categoryRepository.findById = async (id) => (categoryNames[id] ? { id, name: categoryNames[id], parentId: null } : null);
-orderRepository.listOrders = async (filters) => {
-  lastOrderFilters = filters;
-  return { items: [], filters };
-};
 
 let server;
 let base;
@@ -182,9 +176,10 @@ test("protected routes reject requests without a token", async () => {
     ["GET", "/api/v1/admin/service-areas"],
     ["PATCH", "/api/v1/admin/zones/00000000-0000-4000-8000-000000000000"],
     ["GET", "/api/v1/admin/audit-logs"],
-    ["GET", "/api/v1/cart"],
-    ["GET", "/api/v1/orders"],
-    ["PATCH", "/api/v1/orders/1/status"],
+    ["GET", "/api/v1/customer/cart"],
+    ["POST", "/api/v1/customer/checkout"],
+    ["GET", "/api/v1/customer/orders"],
+    ["GET", "/api/v1/admin/orders"],
     ["GET", "/api/v1/delivery/assigned"],
     ["GET", "/api/v1/admin/dashboard"],
   ]) {
@@ -207,7 +202,7 @@ test("a token signed with another secret is rejected", async () => {
 });
 
 test("a deactivated account cannot use an old token", async () => {
-  const { status } = await call("GET", "/api/v1/orders", { token: tokenFor(4) });
+  const { status } = await call("GET", "/api/v1/customer/orders", { token: tokenFor(4) });
   assert.equal(status, 401);
 });
 
@@ -230,7 +225,7 @@ test("only the Super Admin can change the catalogue, vendors and order status", 
     ["POST", "/api/v1/admin/vendors", { businessName: "A", ownerName: "B", phone: "9000000000" }],
     ["POST", "/api/v1/admin/stores", {}],
     ["POST", "/api/v1/admin/service-areas", { name: "X", state: "Y" }],
-    ["PATCH", "/api/v1/orders/1/status", { status: "accepted" }],
+    ["POST", "/api/v1/admin/orders/00000000-0000-4000-8000-000000000000/cancel", { reason: "Testing" }],
   ]) {
     const { status } = await call(method, path, { token: customer, body });
     assert.equal(status, 403, `customer must not ${method} ${path}`);
@@ -246,42 +241,11 @@ test("only the Super Admin can change the catalogue, vendors and order status", 
 
 test("customers cannot use rider endpoints and riders cannot use the cart", async () => {
   assert.equal((await call("GET", "/api/v1/delivery/assigned", { token: customer })).status, 403);
-  assert.equal((await call("GET", "/api/v1/cart", { token: rider })).status, 403);
+  assert.equal((await call("GET", "/api/v1/customer/cart", { token: rider })).status, 403);
+  assert.equal((await call("GET", "/api/v1/customer/orders", { token: admin })).status, 403);
 });
 
 // ---------------------------------------------------------------- ownership
-
-test("a customer only ever sees their own cart", async () => {
-  const { body } = await call("GET", "/api/v1/cart?customerId=1", { token: customer });
-  assert.equal(body.data.customerId, 2);
-});
-
-test("a customer only ever lists their own orders", async () => {
-  await call("GET", "/api/v1/orders?customerId=1", { token: customer });
-  assert.equal(lastOrderFilters.customerId, 2);
-
-  await call("GET", "/api/v1/orders?customerId=1", { token: admin });
-  assert.equal(lastOrderFilters.customerId, "1");
-});
-
-test("an order that is not the customer's looks like it does not exist", async () => {
-  const original = orderRepository.findOrderById;
-  orderRepository.findOrderById = async (id) => ({ id, customerId: 1 });
-  try {
-    assert.equal((await call("GET", "/api/v1/orders/5", { token: customer })).status, 404);
-    assert.equal((await call("GET", "/api/v1/orders/5", { token: admin })).status, 200);
-  } finally {
-    orderRepository.findOrderById = original;
-  }
-});
-
-test("a new order is always placed for the signed-in customer", async () => {
-  const { body } = await call("POST", "/api/v1/orders", {
-    token: customer,
-    body: { vendorId: "1", address: "House 1", paymentMethod: "cod", customerId: 1 },
-  });
-  assert.equal(body.data.customerId, 2);
-});
 
 test("a rider only sees and updates their own deliveries", async () => {
   const assigned = await call("GET", "/api/v1/delivery/assigned?partnerId=1", { token: rider });
@@ -527,4 +491,29 @@ test("a missing JWT_SECRET is reported even in development", () => {
   } finally {
     env.jwtSecret = saved;
   }
+});
+
+test("online payments cannot be configured or offered before integration", () => {
+  const saved = env.orders.paymentMethods;
+  try {
+    env.orders.paymentMethods = ["cod", "online"];
+
+    assert.deepEqual(cartService.quote([]).paymentMethods, ["cod"]);
+    assert.match(env.getEnvProblems().join("\n"), /ORDER_PAYMENT_METHODS may only list 'cod'/);
+  } finally {
+    env.orders.paymentMethods = saved;
+  }
+});
+
+test("checkout rejects online payment before reaching the order service", async () => {
+  const { status } = await call("POST", "/api/v1/customer/checkout", {
+    token: customer,
+    body: {
+      addressId: "00000000-0000-4000-8000-000000000001",
+      paymentMethod: "online",
+      expectedTotalPaise: 1000,
+      idempotencyKey: "online-not-ready",
+    },
+  });
+  assert.equal(status, 400);
 });

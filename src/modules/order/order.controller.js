@@ -1,49 +1,67 @@
 const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
-const orderRepository = require("./order.repository");
+const { pageMeta } = require("../../utils/rows");
+const repo = require("./order.repository");
+const service = require("./order.service");
 
-function health(req, res) {
-  return sendSuccess(res, { message: "Order module is ready" });
+/** A checkout with its address, totals and every store order with items. */
+async function checkoutDetail(checkoutId) {
+  const checkout = await repo.findCheckout(checkoutId);
+  const orders = await repo.checkoutOrders(checkoutId);
+  const withItems = await Promise.all(orders.map(async (o) => ({ ...o, items: await repo.orderItems(o.id) })));
+  return { ...checkout, orders: withItems };
 }
 
-async function list(req, res) {
-  const { status, vendorId } = req.query;
-  // A customer can only list their own orders, whatever customerId they send.
-  const customerId = req.user.role === "customer" ? req.user.id : req.query.customerId;
-  const result = await orderRepository.listOrders({ status, vendorId, customerId });
+// ---------------------------------------------------------------- customer
+
+async function quote(req, res) {
+  const data = await service.quote(req.user.id, req.body.addressId);
+  return sendSuccess(res, { message: "Checkout quote", data });
+}
+
+async function place(req, res) {
+  const { checkoutId, replayed } = await service.place(req.user.id, req.body);
   return sendSuccess(res, {
-    message: "Orders endpoint initialized",
-    data: result,
+    statusCode: replayed ? 200 : 201,
+    message: replayed ? "Order already placed" : "Order placed",
+    data: await checkoutDetail(checkoutId),
   });
+}
+
+async function listMine(req, res) {
+  const { items, total } = await repo.listCheckouts(req.user.id, req.validQuery);
+  return sendSuccess(res, { message: "Your orders", data: items, meta: pageMeta(req.validQuery, total) });
+}
+
+async function getMine(req, res) {
+  const checkout = await repo.findCheckout(req.params.id);
+  // Someone else's checkout looks like it does not exist.
+  if (!checkout || checkout.customerId !== req.user.id) throw new ApiError(404, "Order not found");
+  return sendSuccess(res, { message: "Order fetched", data: await checkoutDetail(checkout.id) });
+}
+
+// ---------------------------------------------------------------- admin
+
+async function list(req, res) {
+  const { items, total } = await repo.listOrders(req.validQuery);
+  return sendSuccess(res, { message: "Orders fetched", data: items, meta: pageMeta(req.validQuery, total) });
 }
 
 async function getById(req, res) {
-  const order = await orderRepository.findOrderById(req.params.id);
-  // Same answer for "not found" and "not yours", so order IDs cannot be probed.
-  if (!order || (req.user.role === "customer" && order.customerId !== req.user.id)) {
-    throw new ApiError(404, "Order not found");
-  }
-  return sendSuccess(res, {
-    message: "Order detail endpoint initialized",
-    data: order,
-  });
+  const order = await repo.findOrder(req.params.id);
+  if (!order) throw new ApiError(404, "Order not found");
+  const [items, history, checkout] = await Promise.all([
+    repo.orderItems(order.id),
+    repo.orderHistory(order.id),
+    repo.findCheckout(order.checkoutId),
+  ]);
+  const otherOrders = (await repo.checkoutOrders(order.checkoutId)).filter((o) => o.id !== order.id);
+  return sendSuccess(res, { message: "Order fetched", data: { ...order, items, history, checkout, otherOrders } });
 }
 
-async function create(req, res) {
-  const order = await orderRepository.createOrder({ ...req.body, customerId: req.user.id });
-  return sendSuccess(res, {
-    statusCode: 201,
-    message: "Order create endpoint initialized",
-    data: order,
-  });
+async function cancel(req, res) {
+  const order = await service.cancel(req.params.id, { actorId: req.user.id, reason: req.body.reason });
+  return sendSuccess(res, { message: "Order cancelled", data: order });
 }
 
-async function updateStatus(req, res) {
-  const order = await orderRepository.updateOrderStatus(req.params.id, req.body.status);
-  return sendSuccess(res, {
-    message: "Order status updated",
-    data: order,
-  });
-}
-
-module.exports = { health, list, getById, create, updateStatus };
+module.exports = { quote, place, listMine, getMine, list, getById, cancel };

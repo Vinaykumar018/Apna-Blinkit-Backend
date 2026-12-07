@@ -222,4 +222,15 @@ async function zoneIsLive(zoneId) {
   return result.rows[0]?.live ?? null;
 }
 
-module.exports = { listStores, findStore, storeHours, storeCategories, storeProducts, search, zoneIsLive };
+module.exports = {
+  listStores,
+  findStore,
+  storeHours,
+  storeCategories,
+  storeProducts,
+  search,
+  zoneIsLive,
+  // Shared with the cart and checkout, so "on the shelf" means the same everywhere.
+  sql: { ON_SHELF, SHELF_JOINS, CAN_ORDER_NOW, STORE_VISIBLE, IMAGE_KEYS, servesZone },
+  withProductImages,
+};

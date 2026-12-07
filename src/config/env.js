@@ -2,6 +2,12 @@ const dotenv = require("dotenv");
 
 dotenv.config({ quiet: true });
 
+/** "1500" -> 1500; unset or empty -> null. */
+function optionalInt(value) {
+  if (value === undefined || value.trim() === "") return null;
+  return Number(value);
+}
+
 const EXAMPLE_JWT_SECRET = "change-this-secret";
 const EXAMPLE_ADMIN_PASSWORD = "change-this-password";
 
@@ -37,6 +43,23 @@ const env = {
     maxBytes: Number(process.env.IMAGE_MAX_BYTES) || 5 * 1024 * 1024,
     maxPerProduct: Number(process.env.IMAGE_MAX_PER_PRODUCT) || 8,
   },
+  // Ordering (Phase 3). Business values that are still pending stay unset, and
+  // ordering stays off until they are decided and put in .env.
+  orders: {
+    // COD is the only supported method until online payment is integrated.
+    paymentMethods: (process.env.ORDER_PAYMENT_METHODS || "")
+      .split(",")
+      .map((m) => m.trim())
+      .filter(Boolean),
+    // One delivery fee per checkout (D-030); the amount is D-013. Unset = ordering off.
+    deliveryFeePaise: optionalInt(process.env.DELIVERY_FEE_PAISE),
+    // Minimum items total per checkout (D-014). Unset = no minimum.
+    minOrderPaise: optionalInt(process.env.MIN_ORDER_PAISE),
+    // At most this many shops in one checkout (D-030: 3–4, starting at 4).
+    maxShopsPerCheckout: Number(process.env.MAX_SHOPS_PER_CHECKOUT) || 4,
+    // Technical limit on one cart line, not a business rule.
+    maxQuantityPerItem: Number(process.env.MAX_QUANTITY_PER_ITEM) || 50,
+  },
   adminSeed: {
     name: process.env.ADMIN_NAME || "Super Admin",
     email: process.env.ADMIN_EMAIL || "admin@apnablinkit.com",
@@ -68,6 +91,19 @@ function getEnvProblems({ forSeeder = false } = {}) {
     if (!/^https:\/\/\S+$/.test(url)) problems.push("SUPABASE_URL must be the project's https URL when STORAGE_DRIVER=supabase.");
     if (!serviceKey) problems.push("SUPABASE_SERVICE_ROLE_KEY is required when STORAGE_DRIVER=supabase.");
     if (!bucket) problems.push("SUPABASE_STORAGE_BUCKET is required when STORAGE_DRIVER=supabase.");
+  }
+
+  const { paymentMethods, deliveryFeePaise, minOrderPaise, maxShopsPerCheckout } = env.orders;
+  if (paymentMethods.some((m) => m !== "cod")) {
+    problems.push("ORDER_PAYMENT_METHODS may only list 'cod' until online payment is integrated.");
+  }
+  for (const [name, value] of [["DELIVERY_FEE_PAISE", deliveryFeePaise], ["MIN_ORDER_PAISE", minOrderPaise]]) {
+    if (value !== null && !(Number.isInteger(value) && value >= 0)) {
+      problems.push(`${name} must be a whole number of paise (₹15 = 1500).`);
+    }
+  }
+  if (!(Number.isInteger(maxShopsPerCheckout) && maxShopsPerCheckout >= 1)) {
+    problems.push("MAX_SHOPS_PER_CHECKOUT must be a whole number of at least 1.");
   }
 
   if (isProduction) {

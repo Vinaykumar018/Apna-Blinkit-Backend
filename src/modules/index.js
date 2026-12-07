@@ -15,7 +15,7 @@ const inventory = require("./inventory/inventory.router");
 const catalogue = require("./catalogue/catalogue.router");
 const { requireRoles } = require("../middlewares/auth.middleware");
 const cartRouter = require("./cart/cart.router");
-const orderRouter = require("./order/order.router");
+const order = require("./order/order.router");
 const deliveryRouter = require("./delivery/delivery.router");
 
 const router = express.Router();
@@ -41,6 +41,7 @@ router.use("/admin/listings/:id/stock-movements", superAdminOnly(inventory.admin
 router.use("/admin/listings", superAdminOnly(listing.adminRouter));
 router.use("/admin/stock-movements", superAdminOnly(inventory.adminRouter));
 router.use("/admin/audit-logs", superAdminOnly(auditRouter));
+router.use("/admin/orders", superAdminOnly(order.adminRouter));
 router.use("/admin/delivery-partners", superAdminOnly(rider.adminRouter));
 router.use("/admin/users", superAdminOnly(user.adminRouter));
 router.use("/admin/categories", superAdminOnly(category.adminRouter));
@@ -50,6 +51,9 @@ router.use("/admin", adminRouter);
 
 // Customer app.
 router.use("/customer/addresses", requireRoles("customer"), address.customerRouter);
+router.use("/customer/cart", requireRoles("customer"), cartRouter);
+router.use("/customer/checkout", requireRoles("customer"), order.checkoutRouter);
+router.use("/customer/orders", requireRoles("customer"), order.customerRouter);
 
 // Vendor app.
 router.use("/vendor/stores/:id/listings", requireRoles("vendor"), listing.vendorStoreRouter);
@@ -63,8 +67,6 @@ router.use("/service-areas", serviceArea.publicRouter);
 router.use("/stores", catalogue.storeRouter);
 router.use("/search", catalogue.searchRouter);
 router.use("/categories", category.publicRouter);
-router.use("/cart", cartRouter);
-router.use("/orders", orderRouter);
 router.use("/delivery", deliveryRouter);
 
 module.exports = router;

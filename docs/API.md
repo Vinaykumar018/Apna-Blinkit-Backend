@@ -21,6 +21,8 @@ list is the contract for the apps and the admin panel.
 Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 `NOT_FOUND` (404), `CONFLICT` (409), `NOT_READY` (409, with `fields` listing what is missing),
 `INSUFFICIENT_STOCK` (409, stock would go below zero or below what is held for orders),
+`NOT_AVAILABLE` (409, the item cannot be bought now), `TOO_MANY_SHOPS` (409, the cart would
+hold more shops than one checkout allows), `PRICE_CHANGED` (409, the total is not the one the customer saw),
 `TOO_MANY_REQUESTS` (429), `INTERNAL_ERROR` (500).
 
 - Unknown body fields are rejected (400).
@@ -99,6 +101,47 @@ Wrong password or unknown account: `INVALID_CREDENTIALS` (401).
 
 `zoneId` comes from `GET /service-areas`. A zone or town that is switched off is
 refused with **409 `NOT_SERVICEABLE`**; an unknown zone is a 400.
+
+### Cart, checkout and orders
+
+One cart per customer. It may hold items from several shops (D-029), up to
+`MAX_SHOPS_PER_CHECKOUT` shops (default 4, D-030). Placing it makes **one checkout** (one
+payment, one delivery fee, one rider) with **one order per shop**.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/customer/cart` | `{stores: [{storeId, storeName, canOrderNow, servesZone, problems, subtotalPaise, items: [...]}], itemCount, itemsTotalPaise}`. Items carry `listingId`, product and pack names, `imageUrl`, `pricePaise`, `mrpPaise`, `quantity`, `lineTotalPaise`, `availableQuantity` (counted stock only) and `problems`. Prices are always today's. |
+| PUT | `/customer/cart/items/:listingId` | `{quantity}` sets the amount; `0` removes the line. Above `MAX_QUANTITY_PER_ITEM` (default 50) is 400. An unknown item is 404; one not on the shelf is 409 `NOT_AVAILABLE`; more than the free counted stock is 409 `INSUFFICIENT_STOCK`; a shop beyond the limit is 409 `TOO_MANY_SHOPS`. Returns the cart. |
+| DELETE | `/customer/cart/items/:listingId` | Returns the cart. |
+| DELETE | `/customer/cart` | Empties the cart. |
+| POST | `/customer/checkout/quote` | `{addressId}` (own, deliverable address). Returns the cart for that address plus `deliveryFeePaise`, `totalPaise`, `minOrderPaise`, `paymentMethods`, `canPlace` and `blockers: [{code, message}]`. |
+| POST | `/customer/checkout` | `{addressId, paymentMethod, expectedTotalPaise, idempotencyKey}`. Places the order. 201 with the checkout, its address copy, totals and `orders` (each with `items`). The same `idempotencyKey` again returns the same checkout with 200, so a double tap or retry never orders twice. |
+| GET | `/customer/orders` | Own checkouts, newest first, each with a short `orders` list. |
+| GET | `/customer/orders/:id` | One own checkout with its orders and items. Someone else's is 404. |
+
+**Line problems** (`items[].problems[].code`): `unavailable`, `not_enough_stock`.
+**Shop problems** (`stores[].problems[].code`): `store_closed`, `not_delivering_here`.
+
+**Quote blockers** (`blockers[].code`; placing with one is 409 with that code):
+`CART_EMPTY`, `CART_HAS_PROBLEMS`, `TOO_MANY_SHOPS`, `BELOW_MINIMUM`,
+`DELIVERY_FEE_NOT_SET`, `PAYMENT_NOT_SET`.
+
+**Placing** runs in one transaction: it checks the quote, the payment method (400 if not
+switched on) and `expectedTotalPaise` (409 `PRICE_CHANGED`, with the new `totalPaise` in
+`fields`), saves the address and each line's name, price and quantity, holds counted stock
+for every tracked line (`reservation` movement), and empties the cart. If any stock cannot be
+held, nothing is saved (409 `INSUFFICIENT_STOCK`). New orders are `pending_confirmation`.
+Payment status starts `pending`; collecting payment comes later (D-017, D-019).
+
+**Ordering is off until the business values are set** (`.env`):
+
+| Setting | Meaning |
+|---|---|
+| `ORDER_PAYMENT_METHODS` | `cod` only until online payment is integrated and verified. Empty = ordering off (`PAYMENT_NOT_SET`). D-017/D-019. |
+| `DELIVERY_FEE_PAISE` | One fee per checkout. Empty = ordering off (`DELIVERY_FEE_NOT_SET`). D-013. |
+| `MIN_ORDER_PAISE` | Minimum items total. Empty = no minimum. D-014. |
+| `MAX_SHOPS_PER_CHECKOUT` | Default 4 (D-030). |
+| `MAX_QUANTITY_PER_ITEM` | Default 50, a technical guard per line. |
 
 ## Vendor app (role `vendor`)
 
@@ -183,6 +226,18 @@ Every change is written to the audit log.
 | POST | `/admin/listings/:id/stock-movements` | `{type, quantity, reason, reference?}`. `type`: `opening_balance` (once), `purchase_receipt`, `return_restock` (add, quantity ≥ 1); `damage`, `expiry_wastage` (remove, quantity ≥ 1); `manual_adjustment` (signed, ≠ 0); `stock_count` (quantity = counted total). Reason required. Only for `tracked` listings, otherwise `NOT_READY`. Taking stock below 0 or below what is held for orders returns `INSUFFICIENT_STOCK`. Returns `{movement, listing}`. |
 | GET | `/admin/stock-movements` | All stock history; `?storeId&type&search&page&pageSize`. Search covers product, pack, SKU, store, reason and reference. |
 | PATCH | `/admin/variants/:variantId` | Same fields plus `isActive`; a live product keeps at least one active pack size. |
+
+### Orders (`/admin/orders`)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/admin/orders` | Store orders, newest first; `?status&storeId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`. |
+| GET | `/admin/orders/:id` | The order with `items` (prices as paid), `history` (`fromStatus`, `toStatus`, `reason`, `actorName`), `checkout` (address and totals) and `otherOrders` (the other shops in the same checkout). |
+| POST | `/admin/orders/:id/cancel` | `{reason}` (3–500 characters). Only before the rider picks it up (`pending_confirmation`, `confirmed`, `preparing`, `ready_for_pickup`), otherwise 409. Gives back held stock (`reservation_release`), leaves the other shops' orders as they are, and is audited (`order.cancel`). Refunds follow D-018. |
+
+Statuses: `pending_confirmation`, `confirmed`, `preparing`, `ready_for_pickup`,
+`out_for_delivery`, `delivered`, `cancelled`, `delivery_failed`. Shop and rider status
+changes come in Phases 4 and 6.
 
 ## Images
 
