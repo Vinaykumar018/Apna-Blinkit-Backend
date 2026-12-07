@@ -167,6 +167,23 @@ Payment status starts `pending`; collecting payment comes later (D-017, D-019).
 Every vendor order transition is written to order history and the audit log. A vendor
 cannot change another store's order, alter the paid totals or mark an order delivered.
 
+## Delivery and dispatch
+
+One delivery task is created for each checkout, with one ordered pickup stop per store order.
+Admin dispatch is available only after every shop has marked its order `ready_for_pickup`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/admin/delivery-tasks` | Dispatch list; `?status&search&page&pageSize`. |
+| GET | `/admin/delivery-tasks/:id` | Checkout address plus every pickup stop. |
+| POST | `/admin/delivery-tasks/:id/assign` | `{riderId, reason?}` assigns or reassigns an active, online rider from the checkout's service area. Reassignment requires a reason. |
+| GET | `/delivery/assigned` | Only tasks assigned to the signed-in rider; `?status&page&pageSize`. |
+| POST | `/delivery/tasks/:id/accept` | Accepts an assigned task. |
+| POST | `/delivery/tasks/:id/reject` | `{reason}` rejects an assigned task, returns it to the unassigned queue and preserves assignment history. |
+
+Pickup and delivery-completion actions are intentionally not exposed until their operational
+policies are completed. Customer details are returned only through an assigned rider task.
+
 ## Rider app (role `delivery_partner`)
 
 | Method | Path | Notes |

@@ -6,6 +6,7 @@ const auditRepository = require("../audit/audit.repository");
 const addressRepository = require("../address/address.repository");
 const cartRepository = require("../cart/cart.repository");
 const cartService = require("../cart/cart.service");
+const deliveryRepository = require("../delivery/delivery.repository");
 const { recordMovement } = require("../inventory/inventory.service");
 const repo = require("./order.repository");
 
@@ -108,6 +109,7 @@ async function place(customerId, { addressId, paymentMethod, expectedTotalPaise,
       await repo.addReservation(order.id, { storeId: line.storeId, variantId: line.variantId, quantity: line.quantity }, db);
     }
 
+    await deliveryRepository.createForCheckout(checkoutId, db);
     await cartRepository.clear(cartId, db);
     return { checkoutId, replayed: false };
   });

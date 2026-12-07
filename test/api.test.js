@@ -81,6 +81,10 @@ vendorRepository.findVendorByUserId = async () => null;
 serviceAreaRepository.findAreaById = async (id) => ({ id, name: "Test Town" });
 riderRepository.createProfile = async () => {};
 riderRepository.findById = async (id) => ({ id, status: "pending", isOnline: lastOnline });
+deliveryRepository.listTasks = async ({ riderId }) => ({
+  items: [{ id: "delivery-1", riderId, status: "assigned" }],
+  total: riderId ? 1 : 0,
+});
 let lastOnline = false;
 let lastOnlineUser = null;
 riderRepository.setOnline = async (userId, isOnline) => {
@@ -242,6 +246,10 @@ test("only the Super Admin can change the catalogue, vendors and order status", 
     ["POST", "/api/v1/admin/stores", {}],
     ["POST", "/api/v1/admin/service-areas", { name: "X", state: "Y" }],
     ["POST", "/api/v1/admin/orders/00000000-0000-4000-8000-000000000000/cancel", { reason: "Testing" }],
+    ["GET", "/api/v1/admin/delivery-tasks", undefined],
+    ["POST", "/api/v1/admin/delivery-tasks/00000000-0000-4000-8000-000000000000/assign", {
+      riderId: "00000000-0000-4000-8000-000000000001",
+    }],
   ]) {
     const { status } = await call(method, path, { token: customer, body });
     assert.equal(status, 403, `customer must not ${method} ${path}`);
@@ -265,8 +273,8 @@ test("customers cannot use rider endpoints and riders cannot use the cart", asyn
 // ---------------------------------------------------------------- ownership
 
 test("a rider only sees and updates their own deliveries", async () => {
-  const assigned = await call("GET", "/api/v1/delivery/assigned?partnerId=1", { token: rider });
-  assert.equal(assigned.body.data.partnerId, 3);
+  const assigned = await call("GET", "/api/v1/delivery/assigned", { token: rider });
+  assert.equal(assigned.body.data[0].riderId, 3);
 
   const availability = await call("PATCH", "/api/v1/delivery/availability", {
     token: rider,
