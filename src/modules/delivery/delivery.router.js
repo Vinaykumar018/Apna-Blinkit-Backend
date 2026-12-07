@@ -43,6 +43,13 @@ router.post(
   body({ reason: { type: "string", required: true, min: 3, max: 500 } }),
   controller.reject
 );
+router.post(
+  "/tasks/:id/stops/:stopId/pickup",
+  requireRoles("delivery_partner"),
+  idParam("id"),
+  idParam("stopId"),
+  controller.pickup
+);
 
 const adminRouter = express.Router();
 adminRouter.get(

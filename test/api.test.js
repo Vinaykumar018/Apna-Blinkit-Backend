@@ -285,6 +285,21 @@ test("a rider only sees and updates their own deliveries", async () => {
   assert.equal(availability.body.data.isOnline, true);
 });
 
+test("delivery pickup rejects rider requests before an assigned task exists", async () => {
+  const taskId = "00000000-0000-4000-8000-000000000001";
+  const stopId = "00000000-0000-4000-8000-000000000002";
+  const original = deliveryRepository.findTask;
+  deliveryRepository.findTask = async () => null;
+  try {
+    const result = await call("POST", `/api/v1/delivery/tasks/${taskId}/stops/${stopId}/pickup`, {
+      token: rider,
+    });
+    assert.equal(result.status, 404);
+  } finally {
+    deliveryRepository.findTask = original;
+  }
+});
+
 // ---------------------------------------------------------------- login and registration
 
 const login = (body) => call("POST", "/api/v1/auth/login", { body: { app: "customer", ...body } });

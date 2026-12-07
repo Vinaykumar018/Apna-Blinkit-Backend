@@ -1,5 +1,6 @@
 const { query } = require("../../config/db");
 const { toCamel, likePattern } = require("../../utils/rows");
+const ApiError = require("../../utils/ApiError");
 
 const defaultDb = { query };
 
@@ -152,6 +153,94 @@ async function acceptAssignment(taskId, { riderId }, db) {
   );
 }
 
+async function findStop(taskId, stopId, db, { lock = false } = {}) {
+  if (lock) {
+    await db.query("SELECT id FROM delivery_stops WHERE id = $1 AND task_id = $2 FOR UPDATE;", [
+      stopId,
+      taskId,
+    ]);
+  }
+  const result = await db.query(
+    `
+      SELECT ds.id, ds.task_id, ds.order_id, ds.store_name, ds.stop_order, ds.status,
+             o.status AS order_status
+      FROM delivery_stops ds
+      JOIN orders o ON o.id = ds.order_id
+      WHERE ds.id = $1 AND ds.task_id = $2;
+    `,
+    [stopId, taskId]
+  );
+  return toCamel(result.rows[0]);
+}
+
+async function pickupStop(stopId, db) {
+  const result = await db.query(
+    `
+      UPDATE delivery_stops SET status = 'picked_up', picked_up_at = NOW()
+      WHERE id = $1 RETURNING task_id;
+    `,
+    [stopId]
+  );
+  return result.rows[0].task_id;
+}
+
+async function setPickingUp(taskId, db) {
+  await db.query(
+    `UPDATE delivery_tasks
+     SET status = 'picking_up'
+     WHERE id = $1 AND status IN ('accepted', 'picking_up');`,
+    [taskId]
+  );
+}
+
+async function remainingStops(taskId, db) {
+  const result = await db.query(
+    "SELECT COUNT(*)::int AS total FROM delivery_stops WHERE task_id = $1 AND status = 'pending';",
+    [taskId]
+  );
+  return result.rows[0].total;
+}
+
+async function markOutForDelivery(taskId, actorId, db) {
+  const locked = await db.query(
+    `
+      SELECT o.id, o.status
+      FROM orders o JOIN delivery_stops ds ON ds.order_id = o.id
+      WHERE ds.task_id = $1 ORDER BY o.id FOR UPDATE;
+    `,
+    [taskId]
+  );
+  if (locked.rows.some((row) => row.status !== "ready_for_pickup")) {
+    throw new ApiError(409, "A shop order is no longer ready for pickup", [], "CONFLICT");
+  }
+
+  await db.query(
+    `
+      UPDATE orders o SET status = 'out_for_delivery'
+      FROM delivery_stops ds
+      WHERE ds.task_id = $1 AND ds.order_id = o.id;
+    `,
+    [taskId]
+  );
+  await db.query(
+    `
+      INSERT INTO order_status_history (order_id, from_status, to_status, actor_id, reason)
+      SELECT o.id, 'ready_for_pickup', 'out_for_delivery', $2, 'All checkout shops collected'
+      FROM orders o JOIN delivery_stops ds ON ds.order_id = o.id
+      WHERE ds.task_id = $1;
+    `,
+    [taskId, actorId]
+  );
+  await db.query(
+    `
+      UPDATE delivery_tasks
+      SET status = 'out_for_delivery', pickup_completed_at = NOW()
+      WHERE id = $1;
+    `,
+    [taskId]
+  );
+}
+
 module.exports = {
   createForCheckout,
   findTask,
@@ -160,4 +249,9 @@ module.exports = {
   setAssignment,
   rejectAssignment,
   acceptAssignment,
+  findStop,
+  pickupStop,
+  setPickingUp,
+  remainingStops,
+  markOutForDelivery,
 };

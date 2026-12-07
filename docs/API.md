@@ -180,9 +180,10 @@ Admin dispatch is available only after every shop has marked its order `ready_fo
 | GET | `/delivery/assigned` | Only tasks assigned to the signed-in rider; `?status&page&pageSize`. |
 | POST | `/delivery/tasks/:id/accept` | Accepts an assigned task. |
 | POST | `/delivery/tasks/:id/reject` | `{reason}` rejects an assigned task, returns it to the unassigned queue and preserves assignment history. |
+| POST | `/delivery/tasks/:id/stops/:stopId/pickup` | Confirms one shop pickup. After the final stop, every store order moves to `out_for_delivery` in one transaction. Duplicate stop confirmation is 409. |
 
-Pickup and delivery-completion actions are intentionally not exposed until their operational
-policies are completed. Customer details are returned only through an assigned rider task.
+Delivery completion and proof actions are intentionally not exposed until their operational
+policy is decided. Customer details are returned only through an assigned rider task.
 
 ## Rider app (role `delivery_partner`)
 

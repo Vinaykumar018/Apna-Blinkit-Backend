@@ -79,4 +79,40 @@ async function reject(taskId, riderId, reason) {
   });
 }
 
-module.exports = { assign, accept, reject };
+async function pickup(taskId, stopId, riderId) {
+  return withTransaction(async (db) => {
+    const task = await repo.findTask(taskId, db, { lock: true });
+    if (!task || task.riderId !== riderId) throw new ApiError(404, "Delivery task not found");
+    if (!["accepted", "picking_up"].includes(task.status)) {
+      throw new ApiError(409, "This delivery task is not ready for pickup", [], "CONFLICT");
+    }
+
+    const stop = await repo.findStop(taskId, stopId, db, { lock: true });
+    if (!stop) throw new ApiError(404, "Pickup stop not found");
+    if (stop.status !== "pending") {
+      throw new ApiError(409, "This pickup stop is already confirmed", [], "CONFLICT");
+    }
+    if (stop.orderStatus !== "ready_for_pickup") {
+      throw new ApiError(409, "This shop's order is no longer ready for pickup", [], "CONFLICT");
+    }
+
+    await repo.pickupStop(stopId, db);
+    await repo.setPickingUp(taskId, db);
+    if ((await repo.remainingStops(taskId, db)) === 0) {
+      await repo.markOutForDelivery(taskId, riderId, db);
+    }
+
+    const after = await repo.findTask(taskId, db);
+    await auditRepository.record(db, {
+      actorId: riderId,
+      action: "delivery.pickup",
+      entityType: "delivery_stop",
+      entityId: stopId,
+      before: stop,
+      after: after.stops.find((candidate) => candidate.id === stopId),
+    });
+    return after;
+  });
+}
+
+module.exports = { assign, accept, reject, pickup };
