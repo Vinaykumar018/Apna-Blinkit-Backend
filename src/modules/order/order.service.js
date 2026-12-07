@@ -11,6 +11,11 @@ const repo = require("./order.repository");
 
 // A store order can be cancelled until it leaves with the rider.
 const CANCELLABLE = ["pending_confirmation", "confirmed", "preparing", "ready_for_pickup"];
+const VENDOR_TRANSITIONS = {
+  accept: { from: "pending_confirmation", to: "confirmed" },
+  prepare: { from: "confirmed", to: "preparing" },
+  ready: { from: "preparing", to: "ready_for_pickup" },
+};
 
 /** The customer's own address, and only if it can be delivered to. */
 async function deliverableAddress(customerId, addressId, db) {
@@ -109,11 +114,17 @@ async function place(customerId, { addressId, paymentMethod, expectedTotalPaise,
 }
 
 /** Cancel one store order and give back the stock held for it. */
-async function cancel(orderId, { actorId, reason }) {
+async function cancel(orderId, {
+  actorId,
+  reason,
+  vendorId = null,
+  allowedStatuses = CANCELLABLE,
+  auditAction = "order.cancel",
+}) {
   return withTransaction(async (db) => {
     const before = await repo.findOrder(orderId, db, { lock: true });
-    if (!before) throw new ApiError(404, "Order not found");
-    if (!CANCELLABLE.includes(before.status)) {
+    if (!before || (vendorId && before.vendorId !== vendorId)) throw new ApiError(404, "Order not found");
+    if (!allowedStatuses.includes(before.status)) {
       throw new ApiError(409, `An order that is ${before.status.replaceAll("_", " ")} cannot be cancelled`, [], "CONFLICT");
     }
     for (const hold of await repo.lockHeldReservations(orderId, db)) {
@@ -132,9 +143,45 @@ async function cancel(orderId, { actorId, reason }) {
     await repo.setStatus(orderId, "cancelled", { cancelReason: reason }, db);
     await repo.addHistory(orderId, { fromStatus: before.status, toStatus: "cancelled", actorId, reason }, db);
     const after = await repo.findOrder(orderId, db);
-    await auditRepository.record(db, { actorId, action: "order.cancel", entityType: "order", entityId: orderId, before, after });
+    await auditRepository.record(db, { actorId, action: auditAction, entityType: "order", entityId: orderId, before, after });
     return after;
   });
 }
 
-module.exports = { quote, place, cancel, CANCELLABLE };
+/** A vendor may move only their own order through the permitted shop lifecycle. */
+async function transitionVendor(orderId, vendorId, actorId, transition) {
+  const rule = VENDOR_TRANSITIONS[transition];
+  if (!rule) throw new ApiError(400, "Unknown order transition");
+
+  return withTransaction(async (db) => {
+    const before = await repo.findOrder(orderId, db, { lock: true });
+    if (!before || before.vendorId !== vendorId) throw new ApiError(404, "Order not found");
+    if (before.status !== rule.from) {
+      throw new ApiError(
+        409,
+        `An order that is ${before.status.replaceAll("_", " ")} cannot be ${transition}ed`,
+        [],
+        "CONFLICT"
+      );
+    }
+
+    await repo.setStatus(orderId, rule.to, {}, db);
+    await repo.addHistory(
+      orderId,
+      { fromStatus: before.status, toStatus: rule.to, actorId, reason: `Vendor ${transition}` },
+      db
+    );
+    const after = await repo.findOrder(orderId, db);
+    await auditRepository.record(db, {
+      actorId,
+      action: `order.vendor.${transition}`,
+      entityType: "order",
+      entityId: orderId,
+      before,
+      after,
+    });
+    return after;
+  });
+}
+
+module.exports = { quote, place, cancel, transitionVendor, CANCELLABLE, VENDOR_TRANSITIONS };

@@ -179,6 +179,7 @@ test("protected routes reject requests without a token", async () => {
     ["GET", "/api/v1/customer/cart"],
     ["POST", "/api/v1/customer/checkout"],
     ["GET", "/api/v1/customer/orders"],
+    ["GET", "/api/v1/vendor/orders"],
     ["GET", "/api/v1/admin/orders"],
     ["GET", "/api/v1/delivery/assigned"],
     ["GET", "/api/v1/admin/dashboard"],
@@ -243,6 +244,7 @@ test("customers cannot use rider endpoints and riders cannot use the cart", asyn
   assert.equal((await call("GET", "/api/v1/delivery/assigned", { token: customer })).status, 403);
   assert.equal((await call("GET", "/api/v1/customer/cart", { token: rider })).status, 403);
   assert.equal((await call("GET", "/api/v1/customer/orders", { token: admin })).status, 403);
+  assert.equal((await call("GET", "/api/v1/vendor/orders", { token: customer })).status, 403);
 });
 
 // ---------------------------------------------------------------- ownership

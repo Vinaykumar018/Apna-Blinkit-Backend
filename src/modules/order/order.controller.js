@@ -1,6 +1,7 @@
 const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
 const { pageMeta } = require("../../utils/rows");
+const vendorRepository = require("../vendor/vendor.repository");
 const repo = require("./order.repository");
 const service = require("./order.service");
 
@@ -64,4 +65,63 @@ async function cancel(req, res) {
   return sendSuccess(res, { message: "Order cancelled", data: order });
 }
 
-module.exports = { quote, place, listMine, getMine, list, getById, cancel };
+// ---------------------------------------------------------------- vendor
+
+async function currentVendor(req) {
+  const vendor = await vendorRepository.findVendorByUserId(req.user.id);
+  if (!vendor || vendor.status !== "active") {
+    throw new ApiError(403, "Your vendor account is not active", [], "FORBIDDEN");
+  }
+  return vendor;
+}
+
+async function listVendor(req, res) {
+  const vendor = await currentVendor(req);
+  const { items, total } = await repo.listOrders({ ...req.validQuery, vendorId: vendor.id });
+  return sendSuccess(res, { message: "Your orders fetched", data: items, meta: pageMeta(req.validQuery, total) });
+}
+
+async function getVendorOrder(req, res) {
+  const vendor = await currentVendor(req);
+  const order = await repo.findOrder(req.params.id);
+  if (!order || order.vendorId !== vendor.id) throw new ApiError(404, "Order not found");
+  const [items, history, checkout] = await Promise.all([
+    repo.orderItems(order.id),
+    repo.orderHistory(order.id),
+    repo.findCheckout(order.checkoutId),
+  ]);
+  return sendSuccess(res, { message: "Order fetched", data: { ...order, items, history, checkout } });
+}
+
+async function transitionVendor(req, res) {
+  const vendor = await currentVendor(req);
+  const order = await service.transitionVendor(req.params.id, vendor.id, req.user.id, req.params.transition);
+  const messages = { accept: "Order accepted", prepare: "Order preparation started", ready: "Order ready for pickup" };
+  return sendSuccess(res, { message: messages[req.params.transition], data: order });
+}
+
+async function rejectVendor(req, res) {
+  const vendor = await currentVendor(req);
+  const order = await service.cancel(req.params.id, {
+    actorId: req.user.id,
+    reason: req.body.reason,
+    vendorId: vendor.id,
+    allowedStatuses: ["pending_confirmation"],
+    auditAction: "order.vendor.reject",
+  });
+  return sendSuccess(res, { message: "Order rejected", data: order });
+}
+
+module.exports = {
+  quote,
+  place,
+  listMine,
+  getMine,
+  list,
+  getById,
+  cancel,
+  listVendor,
+  getVendorOrder,
+  transitionVendor,
+  rejectVendor,
+};

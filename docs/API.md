@@ -154,6 +154,15 @@ Payment status starts `pending`; collecting payment comes later (D-017, D-019).
 | GET | `/vendor/listings/:id/stock-movements` | Stock history of an own listing; `?type&page&pageSize`. |
 | POST | `/vendor/listings/:id/stock-movements` | Same as the admin version, for an own store. |
 | PATCH | `/vendor/stores/:id/accepting` | `{isAcceptingOrders}`; only for an active store of an active vendor. |
+| GET | `/vendor/orders` | Own-store orders, newest first; `?status&storeId&search&page&pageSize`. |
+| GET | `/vendor/orders/:id` | One own-store order with items, checkout address/totals and status history. Another vendor's order is 404. |
+| POST | `/vendor/orders/:id/accept` | Moves `pending_confirmation` to `confirmed`; duplicate or out-of-order transitions are 409. |
+| POST | `/vendor/orders/:id/prepare` | Moves `confirmed` to `preparing`. |
+| POST | `/vendor/orders/:id/ready` | Moves `preparing` to `ready_for_pickup`. |
+| POST | `/vendor/orders/:id/reject` | `{reason}` (3–500 characters). Only while `pending_confirmation`; cancels only this store order and releases its held stock. |
+
+Every vendor order transition is written to order history and the audit log. A vendor
+cannot change another store's order, alter the paid totals or mark an order delivered.
 
 ## Rider app (role `delivery_partner`)
 
@@ -231,7 +240,7 @@ Every change is written to the audit log.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/admin/orders` | Store orders, newest first; `?status&storeId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`. |
+| GET | `/admin/orders` | Store orders, newest first; `?status&paymentStatus&sourceType&storeId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`. |
 | GET | `/admin/orders/:id` | The order with `items` (prices as paid), `history` (`fromStatus`, `toStatus`, `reason`, `actorName`), `checkout` (address and totals) and `otherOrders` (the other shops in the same checkout). |
 | POST | `/admin/orders/:id/cancel` | `{reason}` (3–500 characters). Only before the rider picks it up (`pending_confirmation`, `confirmed`, `preparing`, `ready_for_pickup`), otherwise 409. Gives back held stock (`reservation_release`), leaves the other shops' orders as they are, and is audited (`order.cancel`). Refunds follow D-018. |
 

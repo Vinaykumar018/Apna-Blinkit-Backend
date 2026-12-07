@@ -34,6 +34,8 @@ adminRouter.get(
   "/",
   query({
     status: { type: "enum", values: ORDER_STATUSES },
+    paymentStatus: { type: "enum", values: ["pending", "authorized", "paid", "partially_refunded", "refunded", "failed"] },
+    sourceType: { type: "enum", values: ["hub", "partner_store"] },
     storeId: { type: "uuid" },
     search: { type: "string", max: 100 },
     ...pagination,
@@ -48,4 +50,31 @@ adminRouter.post(
   controller.cancel
 );
 
-module.exports = { checkoutRouter, customerRouter, adminRouter, ORDER_STATUSES };
+const vendorRouter = express.Router();
+vendorRouter.get(
+  "/",
+  query({
+    status: { type: "enum", values: ORDER_STATUSES },
+    paymentStatus: { type: "enum", values: ["pending", "authorized", "paid", "partially_refunded", "refunded", "failed"] },
+    sourceType: { type: "enum", values: ["hub", "partner_store"] },
+    storeId: { type: "uuid" },
+    search: { type: "string", max: 100 },
+    ...pagination,
+  }),
+  controller.listVendor
+);
+vendorRouter.get("/:id", idParam("id"), controller.getVendorOrder);
+vendorRouter.post(
+  "/:id/reject",
+  idParam("id"),
+  body({ reason: { type: "string", required: true, min: 3, max: 500 } }),
+  controller.rejectVendor
+);
+for (const transition of ["accept", "prepare", "ready"]) {
+  vendorRouter.post(`/:id/${transition}`, idParam("id"), (req, res) => {
+    req.params.transition = transition;
+    return controller.transitionVendor(req, res);
+  });
+}
+
+module.exports = { checkoutRouter, customerRouter, adminRouter, vendorRouter, ORDER_STATUSES };
