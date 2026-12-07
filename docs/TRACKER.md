@@ -38,7 +38,7 @@ Open work:
 3. **Payments** — blocked by D-017 and D-019. Online checkout is intentionally rejected until
    provider payment can be created and verified. COD orders stay `paymentStatus: pending` after delivery
    until the COD collection/handover flow (D-017) exists.
-4. **CI database job** — run `test:db` in CI against a dedicated, disposable database.
+4. ~~**CI database job**~~ — done: CI runs migrations and `test:db` against a throwaway PostgreSQL 16 service container.
 5. **Customer/vendor/rider Flutter apps** — backend contracts exist for customer commerce,
    vendor order processing and the full rider delivery flow.
 6. **Independent hardening** — OpenAPI, load baseline, backup/restore test, deployment smoke
@@ -84,7 +84,7 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ✅ | Test setup | `test/api.test.js` (no DB), `test/*.db.test.js` (real DB, rolled back). |
 | ✅ | Request ids and structured logger | Every response has `X-Request-ID`; accepted requests and server errors emit structured JSON using that ID. Request bodies and query strings are not logged. |
 | ⬜ | OpenAPI spec | Docs require one before client integration. [`docs/API.md`](API.md) is the interim contract. Best next independent backend task after resuming. |
-| ✅ | CI pipeline | `.github/workflows/ci.yml` runs `npm ci`, database-free tests and a high-severity dependency audit on every push and pull request. Database tests remain a separate opt-in job until a safe CI database is provisioned. |
+| ✅ | CI pipeline | `.github/workflows/ci.yml`: job `backend` runs `npm ci`, database-free tests and a high-severity dependency audit; job `database` applies every migration to a throwaway PostgreSQL 16 service container and runs `npm run test:db`. Both run on every push and pull request. |
 | ✅ | DB TLS certificate check | Remote PostgreSQL connections always use `rejectUnauthorized: true`. Supabase hosts automatically trust the bundled official `certs/supabase-prod-ca-2021.crt` (Supabase Root 2021 CA, SHA-256 `80:70:25:AD:…:CA:FA`, valid to 2031-04-26). `DATABASE_SSL_CA_FILE` overrides it for another provider; localhost stays non-TLS. |
 
 ## Phase 1 — Identity and operational foundations
