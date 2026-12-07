@@ -10,49 +10,91 @@ const assert = require("node:assert/strict");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
+const db = require("../src/config/db");
 const authRepository = require("../src/modules/auth/auth.repository");
+const vendorRepository = require("../src/modules/vendor/vendor.repository");
+const riderRepository = require("../src/modules/rider/rider.repository");
+const serviceAreaRepository = require("../src/modules/serviceArea/serviceArea.repository");
+const auditRepository = require("../src/modules/audit/audit.repository");
 const categoryRepository = require("../src/modules/category/category.repository");
-const orderRepository = require("../src/modules/order/order.repository");
-const cartRepository = require("../src/modules/cart/cart.repository");
 const deliveryRepository = require("../src/modules/delivery/delivery.repository");
+const cartService = require("../src/modules/cart/cart.service");
 const env = require("../src/config/env");
-const { signToken } = require("../src/utils/jwt");
+const { signAccessToken } = require("../src/utils/jwt");
 const app = require("../src/app");
 
 const PASSWORD = "correct-password";
 const HASH = bcrypt.hashSync(PASSWORD, 4);
 
 const users = {
-  1: { id: 1, name: "Admin", email: "admin@test.local", phone: "9000000001", role: "super_admin", is_active: true },
-  2: { id: 2, name: "Customer", email: "customer@test.local", phone: "9000000002", role: "customer", is_active: true },
-  3: { id: 3, name: "Rider", email: "rider@test.local", phone: "9000000003", role: "delivery_partner", is_active: true },
-  4: { id: 4, name: "Disabled", email: "disabled@test.local", phone: "9000000004", role: "customer", is_active: false },
+  1: { id: 1, name: "Admin", email: "admin@test.local", phone: "+919000000001", role: "super_admin", is_active: true },
+  2: { id: 2, name: "Customer", email: "customer@test.local", phone: "+919000000002", role: "customer", is_active: true },
+  3: { id: 3, name: "Rider", email: "rider@test.local", phone: "+919000000003", role: "delivery_partner", is_active: true },
+  4: { id: 4, name: "Disabled", email: "disabled@test.local", phone: "+919000000004", role: "customer", is_active: false },
 };
 for (const user of Object.values(users)) user.password_hash = HASH;
 
-const tokenFor = (id) => signToken({ id, role: users[id].role });
+const tokenFor = (id, role = users[id].role) => signAccessToken({ userId: id, sessionId: `session-${id}`, role });
 const admin = tokenFor(1);
 const customer = tokenFor(2);
 const rider = tokenFor(3);
 
 let created = [];
-let lastOrderFilters = null;
 
+// No database: transactions are no-ops, and any other SQL fails loudly.
+const unexpectedQuery = async (text) => {
+  throw new Error(`Unexpected SQL in a no-database test: ${String(text).slice(0, 80)}`);
+};
+db.setPoolForTests({
+  query: unexpectedQuery,
+  connect: async () => ({
+    query: async (text) => (/^(BEGIN|COMMIT|ROLLBACK)$/.test(text) ? { rows: [], rowCount: 0 } : unexpectedQuery(text)),
+    release() {},
+  }),
+});
+
+const sessions = [];
 const realFindUserById = authRepository.findUserById;
 authRepository.findUserById = async (id) => users[id] || null;
+authRepository.findSessionUser = async (sessionId, userId) =>
+  sessionId === `session-${userId}` && users[userId]
+    ? { ...users[userId], session_id: sessionId, session_app: "test" }
+    : null;
 authRepository.findUserByIdentifier = async ({ email }) =>
   Object.values(users).find((u) => u.email === email) || null;
 authRepository.findUserByPhone = async () => null;
 authRepository.findUserByEmail = async () => null;
 authRepository.createUser = async (data) => {
   created.push(data);
-  return { id: 99, ...data, is_active: data.isActive, created_at: new Date().toISOString() };
+  return { id: 99, ...data, is_active: data.isActive ?? true, created_at: new Date().toISOString() };
 };
-categoryRepository.createCategory = async ({ name }) => ({ id: 7, name, slug: name.toLowerCase() });
-orderRepository.listOrders = async (filters) => {
-  lastOrderFilters = filters;
-  return { items: [], filters };
+authRepository.createSession = async (session) => {
+  sessions.push(session);
+  return `session-${session.userId}`;
 };
+authRepository.touchLastLogin = async () => {};
+auditRepository.record = async () => {};
+vendorRepository.createVendor = async () => "vendor-1";
+vendorRepository.findVendorById = async (id) => ({ id, status: "pending" });
+vendorRepository.findVendorByUserId = async () => null;
+serviceAreaRepository.findAreaById = async (id) => ({ id, name: "Test Town" });
+riderRepository.createProfile = async () => {};
+riderRepository.findById = async (id) => ({ id, status: "pending", isOnline: lastOnline });
+let lastOnline = false;
+let lastOnlineUser = null;
+riderRepository.setOnline = async (userId, isOnline) => {
+  lastOnlineUser = userId;
+  lastOnline = isOnline;
+  return true;
+};
+const categoryNames = {};
+categoryRepository.slugTaken = async () => false;
+categoryRepository.create = async ({ name }) => {
+  const id = "00000000-0000-4000-8000-000000000007";
+  categoryNames[id] = name;
+  return id;
+};
+categoryRepository.findById = async (id) => (categoryNames[id] ? { id, name: categoryNames[id], parentId: null } : null);
 
 let server;
 let base;
@@ -101,14 +143,14 @@ test("malformed JSON returns 400, not 500", async () => {
 });
 
 test("unexpected errors hide internal details", async () => {
-  const original = categoryRepository.createCategory;
-  categoryRepository.createCategory = async () => {
+  const original = categoryRepository.create;
+  categoryRepository.create = async () => {
     throw new Error('relation "categories" does not exist');
   };
   const originalLog = console.error;
   console.error = () => {};
   try {
-    const { status, body } = await call("POST", "/api/v1/categories", {
+    const { status, body } = await call("POST", "/api/v1/admin/categories", {
       token: admin,
       body: { name: "Snacks" },
     });
@@ -116,7 +158,7 @@ test("unexpected errors hide internal details", async () => {
     assert.equal(body.error.code, "INTERNAL_ERROR");
     assert.doesNotMatch(JSON.stringify(body), /relation|categories" does not exist|stack/);
   } finally {
-    categoryRepository.createCategory = original;
+    categoryRepository.create = original;
     console.error = originalLog;
   }
 });
@@ -125,8 +167,8 @@ test("unexpected errors hide internal details", async () => {
 
 test("protected routes reject requests without a token", async () => {
   for (const [method, path] of [
-    ["POST", "/api/v1/categories"],
-    ["POST", "/api/v1/products"],
+    ["POST", "/api/v1/admin/categories"],
+    ["POST", "/api/v1/admin/products"],
     ["GET", "/api/v1/admin/vendors"],
     ["POST", "/api/v1/admin/vendors"],
     ["GET", "/api/v1/admin/stores"],
@@ -134,9 +176,10 @@ test("protected routes reject requests without a token", async () => {
     ["GET", "/api/v1/admin/service-areas"],
     ["PATCH", "/api/v1/admin/zones/00000000-0000-4000-8000-000000000000"],
     ["GET", "/api/v1/admin/audit-logs"],
-    ["GET", "/api/v1/cart"],
-    ["GET", "/api/v1/orders"],
-    ["PATCH", "/api/v1/orders/1/status"],
+    ["GET", "/api/v1/customer/cart"],
+    ["POST", "/api/v1/customer/checkout"],
+    ["GET", "/api/v1/customer/orders"],
+    ["GET", "/api/v1/admin/orders"],
     ["GET", "/api/v1/delivery/assigned"],
     ["GET", "/api/v1/admin/dashboard"],
   ]) {
@@ -147,26 +190,26 @@ test("protected routes reject requests without a token", async () => {
 
 test("admin sign-in stays open while admin operations need a token", async () => {
   assert.equal((await call("GET", "/api/v1/admin/health")).status, 200);
-  const login = await call("POST", "/api/v1/admin/login", { body: { email: "nobody@test.local", password: "x" } });
-  assert.equal(login.status, 401);
-  assert.equal(login.body.message, "Invalid credentials");
+  const adminLogin = await call("POST", "/api/v1/admin/login", { body: { email: "nobody@test.local", password: "x" } });
+  assert.equal(adminLogin.status, 401);
+  assert.equal(adminLogin.body.message, "Invalid credentials");
 });
 
 test("a token signed with another secret is rejected", async () => {
-  const forged = jwt.sign({ id: 1, role: "super_admin" }, "someone-elses-secret");
+  const forged = jwt.sign({ sid: "session-1", role: "super_admin" }, "someone-elses-secret", { subject: "1" });
   const { status } = await call("GET", "/api/v1/admin/dashboard", { token: forged });
   assert.equal(status, 401);
 });
 
 test("a deactivated account cannot use an old token", async () => {
-  const { status } = await call("GET", "/api/v1/orders", { token: tokenFor(4) });
+  const { status } = await call("GET", "/api/v1/customer/orders", { token: tokenFor(4) });
   assert.equal(status, 401);
 });
 
 test("the role comes from the database, not from the token", async () => {
   // A customer who edits their token to claim super_admin is still a customer.
-  const claimsAdmin = signToken({ id: 2, role: "super_admin" });
-  const { status } = await call("POST", "/api/v1/categories", {
+  const claimsAdmin = tokenFor(2, "super_admin");
+  const { status } = await call("POST", "/api/v1/admin/categories", {
     token: claimsAdmin,
     body: { name: "Snacks" },
   });
@@ -177,18 +220,18 @@ test("the role comes from the database, not from the token", async () => {
 
 test("only the Super Admin can change the catalogue, vendors and order status", async () => {
   for (const [method, path, body] of [
-    ["POST", "/api/v1/categories", { name: "Snacks" }],
-    ["POST", "/api/v1/products", { name: "Milk", price: 56 }],
+    ["POST", "/api/v1/admin/categories", { name: "Snacks" }],
+    ["POST", "/api/v1/admin/products", { name: "Milk" }],
     ["POST", "/api/v1/admin/vendors", { businessName: "A", ownerName: "B", phone: "9000000000" }],
     ["POST", "/api/v1/admin/stores", {}],
     ["POST", "/api/v1/admin/service-areas", { name: "X", state: "Y" }],
-    ["PATCH", "/api/v1/orders/1/status", { status: "accepted" }],
+    ["POST", "/api/v1/admin/orders/00000000-0000-4000-8000-000000000000/cancel", { reason: "Testing" }],
   ]) {
     const { status } = await call(method, path, { token: customer, body });
     assert.equal(status, 403, `customer must not ${method} ${path}`);
   }
 
-  const { status, body } = await call("POST", "/api/v1/categories", {
+  const { status, body } = await call("POST", "/api/v1/admin/categories", {
     token: admin,
     body: { name: "Snacks" },
   });
@@ -198,42 +241,11 @@ test("only the Super Admin can change the catalogue, vendors and order status", 
 
 test("customers cannot use rider endpoints and riders cannot use the cart", async () => {
   assert.equal((await call("GET", "/api/v1/delivery/assigned", { token: customer })).status, 403);
-  assert.equal((await call("GET", "/api/v1/cart", { token: rider })).status, 403);
+  assert.equal((await call("GET", "/api/v1/customer/cart", { token: rider })).status, 403);
+  assert.equal((await call("GET", "/api/v1/customer/orders", { token: admin })).status, 403);
 });
 
 // ---------------------------------------------------------------- ownership
-
-test("a customer only ever sees their own cart", async () => {
-  const { body } = await call("GET", "/api/v1/cart?customerId=1", { token: customer });
-  assert.equal(body.data.customerId, 2);
-});
-
-test("a customer only ever lists their own orders", async () => {
-  await call("GET", "/api/v1/orders?customerId=1", { token: customer });
-  assert.equal(lastOrderFilters.customerId, 2);
-
-  await call("GET", "/api/v1/orders?customerId=1", { token: admin });
-  assert.equal(lastOrderFilters.customerId, "1");
-});
-
-test("an order that is not the customer's looks like it does not exist", async () => {
-  const original = orderRepository.findOrderById;
-  orderRepository.findOrderById = async (id) => ({ id, customerId: 1 });
-  try {
-    assert.equal((await call("GET", "/api/v1/orders/5", { token: customer })).status, 404);
-    assert.equal((await call("GET", "/api/v1/orders/5", { token: admin })).status, 200);
-  } finally {
-    orderRepository.findOrderById = original;
-  }
-});
-
-test("a new order is always placed for the signed-in customer", async () => {
-  const { body } = await call("POST", "/api/v1/orders", {
-    token: customer,
-    body: { vendorId: "1", address: "House 1", paymentMethod: "cod", customerId: 1 },
-  });
-  assert.equal(body.data.customerId, 2);
-});
 
 test("a rider only sees and updates their own deliveries", async () => {
   const assigned = await call("GET", "/api/v1/delivery/assigned?partnerId=1", { token: rider });
@@ -243,74 +255,128 @@ test("a rider only sees and updates their own deliveries", async () => {
     token: rider,
     body: { isOnline: true },
   });
-  assert.equal(availability.body.data.partnerId, 3);
+  assert.equal(availability.status, 200);
+  assert.equal(lastOnlineUser, 3);
+  assert.equal(availability.body.data.isOnline, true);
 });
 
 // ---------------------------------------------------------------- login and registration
 
+const login = (body) => call("POST", "/api/v1/auth/login", { body: { app: "customer", ...body } });
+
 test("login gives the same answer for an unknown email and a wrong password", async () => {
-  const unknown = await call("POST", "/api/v1/auth/login", {
-    body: { email: "nobody@test.local", password: PASSWORD },
-  });
-  const wrong = await call("POST", "/api/v1/auth/login", {
-    body: { email: "customer@test.local", password: "wrong" },
-  });
+  const unknown = await login({ email: "nobody@test.local", password: PASSWORD });
+  const wrong = await login({ email: "customer@test.local", password: "wrong" });
   assert.equal(unknown.status, 401);
   assert.equal(wrong.status, 401);
   assert.equal(unknown.body.message, wrong.body.message);
+  assert.equal(unknown.body.error.code, "INVALID_CREDENTIALS");
 });
 
 test("an inactive account is reported only to someone with the right password", async () => {
-  const wrong = await call("POST", "/api/v1/auth/login", {
-    body: { email: "disabled@test.local", password: "wrong" },
-  });
-  const right = await call("POST", "/api/v1/auth/login", {
-    body: { email: "disabled@test.local", password: PASSWORD },
-  });
+  const wrong = await login({ email: "disabled@test.local", password: "wrong" });
+  const right = await login({ email: "disabled@test.local", password: PASSWORD });
   assert.equal(wrong.status, 401);
   assert.equal(right.status, 403);
+  assert.equal(right.body.error.code, "ACCOUNT_DISABLED");
 });
 
-test("a successful login returns a token", async () => {
-  const { status, body } = await call("POST", "/api/v1/auth/login", {
-    body: { email: "customer@test.local", password: PASSWORD },
-  });
+test("each app signs in only its own users", async () => {
+  const riderInCustomerApp = await login({ email: "rider@test.local", password: PASSWORD });
+  assert.equal(riderInCustomerApp.status, 403);
+  assert.equal(riderInCustomerApp.body.error.code, "WRONG_APP");
+
+  const adminInApp = await login({ email: "admin@test.local", password: PASSWORD, app: "vendor" });
+  assert.equal(adminInApp.status, 403);
+
+  const noApp = await call("POST", "/api/v1/auth/login", { body: { email: "customer@test.local", password: PASSWORD } });
+  assert.equal(noApp.status, 400);
+});
+
+test("a successful login returns an access token and a refresh token", async () => {
+  const { status, body } = await login({ email: "customer@test.local", password: PASSWORD });
   assert.equal(status, 200);
-  assert.ok(body.data.token);
+  assert.equal(body.data.tokenType, "Bearer");
+  assert.ok(body.data.accessToken);
+  assert.ok(body.data.refreshToken.length >= 40);
+  assert.ok(body.data.expiresIn > 0);
   assert.equal(body.data.user.password_hash, undefined);
+  // Only a hash of the refresh token is stored.
+  assert.notEqual(sessions.at(-1).refreshTokenHash, body.data.refreshToken);
+
+  const me = await call("GET", "/api/v1/auth/me", { token: body.data.accessToken });
+  assert.equal(me.status, 200);
+  assert.equal(me.body.data.role, "customer");
 });
 
-test("vendors and riders who sign up wait for approval; customers do not", async () => {
+test("customers are signed in on sign-up; vendors and riders wait for approval", async () => {
   created = [];
-  const vendor = await call("POST", "/api/v1/auth/register", {
-    body: { name: "Shop", phone: "9111111111", password: "secret1", role: "vendor" },
-  });
-  assert.equal(vendor.status, 201);
-  assert.equal(vendor.body.data.token, null);
-  assert.equal(created[0].isActive, false);
-
-  const shopper = await call("POST", "/api/v1/auth/register", {
-    body: { name: "Shopper", phone: "9222222222", password: "secret1" },
+  const shopper = await call("POST", "/api/v1/auth/register/customer", {
+    body: { name: "Shopper", phone: "92222 22222", password: "secret-123" },
   });
   assert.equal(shopper.status, 201);
-  assert.ok(shopper.body.data.token);
-  assert.equal(created[1].isActive, true);
+  assert.ok(shopper.body.data.accessToken);
+  assert.equal(created[0].role, "customer");
+  assert.equal(created[0].phone, "+919222222222", "phones are stored as +91XXXXXXXXXX");
+
+  const vendor = await call("POST", "/api/v1/auth/register/vendor", {
+    body: { name: "Shop Owner", phone: "9111111111", password: "secret-123", businessName: "Gupta Kirana" },
+  });
+  assert.equal(vendor.status, 201);
+  assert.equal(vendor.body.data.accessToken, undefined);
+  assert.equal(created[1].isActive, false);
+  assert.equal(created[1].role, "vendor");
+
+  const riderSignUp = await call("POST", "/api/v1/auth/register/rider", {
+    body: {
+      name: "Ravi",
+      phone: "9333333333",
+      password: "secret-123",
+      serviceAreaId: "00000000-0000-4000-8000-000000000001",
+      vehicleType: "motorcycle",
+    },
+  });
+  assert.equal(riderSignUp.status, 201);
+  assert.equal(riderSignUp.body.data.accessToken, undefined);
+  assert.equal(created[2].isActive, false);
+  assert.equal(created[2].role, "delivery_partner");
+});
+
+test("sign-up checks the phone number and password", async () => {
+  const shortPassword = await call("POST", "/api/v1/auth/register/customer", {
+    body: { name: "A", phone: "9444444444", password: "short" },
+  });
+  assert.equal(shortPassword.status, 400);
+  const badPhone = await call("POST", "/api/v1/auth/register/customer", {
+    body: { name: "A", phone: "12345", password: "long-enough" },
+  });
+  assert.equal(badPhone.status, 400);
+  const sneakyRole = await call("POST", "/api/v1/auth/register/customer", {
+    body: { name: "A", phone: "9444444444", password: "long-enough", role: "super_admin" },
+  });
+  assert.equal(sneakyRole.status, 400, "unknown fields such as role are refused");
 });
 
 test("nobody can sign up as super_admin", async () => {
-  const { status } = await call("POST", "/api/v1/auth/register", {
-    body: { name: "X", phone: "9333333333", password: "secret1", role: "super_admin" },
+  const { status } = await call("POST", "/api/v1/auth/register/super_admin", {
+    body: { name: "X", phone: "9333333333", password: "secret-123" },
   });
-  assert.equal(status, 400);
+  assert.equal(status, 404);
+});
+
+test("codes by SMS are off until a provider is chosen", async () => {
+  const { status, body } = await call("POST", "/api/v1/auth/otp/request", {
+    body: { phone: "9000000002", purpose: "login" },
+  });
+  assert.equal(status, 503);
+  assert.equal(body.error.code, "OTP_DISABLED");
 });
 
 // Runs last: it uses up the sign-in attempts for this IP address.
 test("repeated sign-in attempts are rate limited", async () => {
   let last;
   for (let i = 0; i < 12; i += 1) {
-    last = await call("POST", "/api/v1/auth/login", {
-      body: { email: "customer@test.local", password: "wrong" },
-    });
+    last = await login({ email: "customer@test.local", password: "wrong" });
   }
   assert.equal(last.status, 429);
   assert.equal(last.body.error.code, "TOO_MANY_REQUESTS");
@@ -356,19 +422,19 @@ test("the public store list needs a town or zone", async () => {
 // ---------------------------------------------------------------- database
 
 test("a duplicate record returns 409, not 500", async () => {
-  const original = categoryRepository.createCategory;
-  categoryRepository.createCategory = async () => {
+  const original = categoryRepository.create;
+  categoryRepository.create = async () => {
     throw Object.assign(new Error('duplicate key value violates "categories_slug_key"'), { code: "23505" });
   };
   try {
-    const { status, body } = await call("POST", "/api/v1/categories", {
+    const { status, body } = await call("POST", "/api/v1/admin/categories", {
       token: admin,
       body: { name: "Dairy" },
     });
     assert.equal(status, 409);
     assert.doesNotMatch(body.message, /categories_slug_key/);
   } finally {
-    categoryRepository.createCategory = original;
+    categoryRepository.create = original;
   }
 });
 
@@ -425,4 +491,29 @@ test("a missing JWT_SECRET is reported even in development", () => {
   } finally {
     env.jwtSecret = saved;
   }
+});
+
+test("online payments cannot be configured or offered before integration", () => {
+  const saved = env.orders.paymentMethods;
+  try {
+    env.orders.paymentMethods = ["cod", "online"];
+
+    assert.deepEqual(cartService.quote([]).paymentMethods, ["cod"]);
+    assert.match(env.getEnvProblems().join("\n"), /ORDER_PAYMENT_METHODS may only list 'cod'/);
+  } finally {
+    env.orders.paymentMethods = saved;
+  }
+});
+
+test("checkout rejects online payment before reaching the order service", async () => {
+  const { status } = await call("POST", "/api/v1/customer/checkout", {
+    token: customer,
+    body: {
+      addressId: "00000000-0000-4000-8000-000000000001",
+      paymentMethod: "online",
+      expectedTotalPaise: 1000,
+      idempotencyKey: "online-not-ready",
+    },
+  });
+  assert.equal(status, 400);
 });

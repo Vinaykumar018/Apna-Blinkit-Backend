@@ -1,24 +1,51 @@
 const express = require("express");
-const orderController = require("./order.controller");
-const {
-  validateCreateOrder,
-  validateUpdateOrderStatus,
-} = require("./order.validation");
-const { requireRoles } = require("../../middlewares/auth.middleware");
+const controller = require("./order.controller");
+const { body, query, idParam, pagination } = require("../../utils/schema");
 
-const router = express.Router();
+const ORDER_STATUSES = [
+  "pending_confirmation", "confirmed", "preparing", "ready_for_pickup",
+  "out_for_delivery", "delivered", "cancelled", "delivery_failed",
+];
 
-router.get("/health", orderController.health);
-// Customers see only their own orders (enforced in the controller); admins see all.
-// TODO(vendor/rider apps): add vendor and delivery_partner access scoped to their own orders.
-router.get("/", requireRoles("super_admin", "customer"), orderController.list);
-router.get("/:id", requireRoles("super_admin", "customer"), orderController.getById);
-router.post("/", requireRoles("customer"), validateCreateOrder, orderController.create);
-router.patch(
-  "/:id/status",
-  requireRoles("super_admin"),
-  validateUpdateOrderStatus,
-  orderController.updateStatus
+// Customer app: /api/v1/customer/checkout
+const checkoutRouter = express.Router();
+checkoutRouter.post("/quote", body({ addressId: { type: "uuid", required: true } }), controller.quote);
+checkoutRouter.post(
+  "/",
+  body({
+    addressId: { type: "uuid", required: true },
+    paymentMethod: { type: "enum", values: ["cod"], required: true },
+    // The total the customer saw in the quote; a different total now means prices changed.
+    expectedTotalPaise: { type: "number", integer: true, min: 0, max: 100000000, required: true },
+    // Made once per "Place order" tap by the app; a retry sends the same value.
+    idempotencyKey: { type: "string", required: true, min: 8, max: 100 },
+  }),
+  controller.place
 );
 
-module.exports = router;
+// Customer app: /api/v1/customer/orders (checkouts, each with its store orders).
+const customerRouter = express.Router();
+customerRouter.get("/", query({ ...pagination }), controller.listMine);
+customerRouter.get("/:id", idParam("id"), controller.getMine);
+
+// Admin: /api/v1/admin/orders (store orders).
+const adminRouter = express.Router();
+adminRouter.get(
+  "/",
+  query({
+    status: { type: "enum", values: ORDER_STATUSES },
+    storeId: { type: "uuid" },
+    search: { type: "string", max: 100 },
+    ...pagination,
+  }),
+  controller.list
+);
+adminRouter.get("/:id", idParam("id"), controller.getById);
+adminRouter.post(
+  "/:id/cancel",
+  idParam("id"),
+  body({ reason: { type: "string", required: true, min: 3, max: 500 } }),
+  controller.cancel
+);
+
+module.exports = { checkoutRouter, customerRouter, adminRouter, ORDER_STATUSES };

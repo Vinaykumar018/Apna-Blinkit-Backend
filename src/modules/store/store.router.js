@@ -5,7 +5,7 @@ const { SOURCE_TYPES, STORE_STATUSES } = require("./store.modal");
 
 const editableFields = {
   name: { type: "string", required: true, max: 160 },
-  phone: { type: "string", nullable: true, pattern: /^\+?\d{10,15}$/, patternMessage: "phone must be 10 to 15 digits" },
+  phone: { type: "phone", nullable: true },
   addressLine: { type: "string", required: true, max: 500 },
   latitude: { type: "number", nullable: true, min: -90, max: 90 },
   longitude: { type: "number", nullable: true, min: -180, max: 180 },
@@ -17,10 +17,6 @@ const createFields = {
   serviceAreaId: { type: "uuid", required: true },
   ...editableFields,
 };
-
-// Public: GET /api/v1/stores?serviceAreaId=...|zoneId=...
-const publicRouter = express.Router();
-publicRouter.get("/", query({ serviceAreaId: { type: "uuid" }, zoneId: { type: "uuid" } }), controller.listPublic);
 
 // Admin: mounted at /api/v1/admin/stores behind the Super Admin check.
 const adminRouter = express.Router();
@@ -81,4 +77,14 @@ adminRouter.patch(
   controller.setAccepting
 );
 
-module.exports = { publicRouter, adminRouter };
+// Vendor app: mounted at /api/v1/vendor/stores for signed-in vendors.
+const vendorRouter = express.Router();
+vendorRouter.get("/", controller.listMine);
+vendorRouter.patch(
+  "/:id/accepting",
+  idParam("id"),
+  body({ isAcceptingOrders: { type: "boolean", required: true } }),
+  controller.setMyAccepting
+);
+
+module.exports = { adminRouter, vendorRouter };

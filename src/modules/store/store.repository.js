@@ -20,6 +20,11 @@ const STORE_SELECT = `
          s.name, s.phone, s.address_line,
          s.latitude::float8 AS latitude, s.longitude::float8 AS longitude,
          s.status, s.is_accepting_orders, ${OPEN_NOW_SQL} AS is_open_now,
+         (SELECT string_agg(z.name, ', ' ORDER BY z.name)
+          FROM store_service_zones ssz JOIN zones z ON z.id = ssz.zone_id
+          WHERE ssz.store_id = s.id) AS zone_names,
+         (SELECT COUNT(DISTINCT h.day_of_week)::int FROM store_hours h WHERE h.store_id = s.id) AS open_days,
+         (SELECT COUNT(*)::int FROM store_listings sl WHERE sl.store_id = s.id AND sl.is_active) AS active_listing_count,
          s.created_at, s.updated_at
   FROM stores s
   JOIN service_areas sa ON sa.id = s.service_area_id
@@ -41,13 +46,14 @@ async function listStores({ sourceType, status, serviceAreaId, vendorId, search,
   if (search) add("(s.name ILIKE ? OR s.phone ILIKE ?)", likePattern(search));
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const total = await query(`SELECT COUNT(*)::int AS total FROM stores s ${whereSql};`, params);
+  const totalQuery = query(`SELECT COUNT(*)::int AS total FROM stores s ${whereSql};`, [...params]);
+  totalQuery.catch(() => {});
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await query(
     `${STORE_SELECT} ${whereSql} ORDER BY s.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toCamel), total: total.rows[0].total };
+  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
 }
 
 async function findStoreById(id, db = defaultDb, { lock = false } = {}) {
@@ -134,38 +140,6 @@ async function replaceHours(storeId, hours, db) {
   }
 }
 
-/**
- * Stores a customer can see: active, in an active service area and, when a
- * zone is given, delivering to that active zone.
- */
-async function listPublicStores({ serviceAreaId, zoneId }) {
-  const where = ["s.status = 'active'", "sa.is_active"];
-  const params = [];
-  if (serviceAreaId) {
-    params.push(serviceAreaId);
-    where.push(`s.service_area_id = $${params.length}`);
-  }
-  if (zoneId) {
-    params.push(zoneId);
-    where.push(`EXISTS (
-      SELECT 1 FROM store_service_zones ssz JOIN zones z ON z.id = ssz.zone_id
-      WHERE ssz.store_id = s.id AND z.id = $${params.length} AND z.is_active
-    )`);
-  }
-  const result = await query(
-    `
-      SELECT s.id, s.source_type, s.name, s.service_area_id, s.is_accepting_orders,
-             ${OPEN_NOW_SQL} AS is_open_now
-      FROM stores s
-      JOIN service_areas sa ON sa.id = s.service_area_id
-      WHERE ${where.join(" AND ")}
-      ORDER BY s.is_accepting_orders DESC, s.name;
-    `,
-    params
-  );
-  return result.rows.map(toCamel);
-}
-
 module.exports = {
   listStores,
   findStoreById,
@@ -175,5 +149,4 @@ module.exports = {
   replaceZones,
   listHours,
   replaceHours,
-  listPublicStores,
 };

@@ -6,7 +6,7 @@ const auditRepository = require("../audit/audit.repository");
 const authRepository = require("../auth/auth.repository");
 const storeRepository = require("../store/store.repository");
 const vendorRepository = require("./vendor.repository");
-const { VENDOR_STATUS_TRANSITIONS, STATUSES_NEEDING_REASON } = require("./vendor.modal");
+const { assertApprovalChange } = require("../../utils/approval");
 
 async function getVendorOr404(id, db, options) {
   const vendor = await vendorRepository.findVendorById(id, db, options);
@@ -79,25 +79,15 @@ async function update(req, res) {
 /**
  * Approve, reject, suspend or reinstate a vendor (docs: partner onboarding,
  * "Activate only after admin approval"). The linked sign-in account follows the
- * vendor: on when active, off otherwise. Suspension also stops its stores
- * taking orders.
+ * vendor: on when active, off (and signed out everywhere) otherwise.
+ * Suspension also stops its stores taking orders.
  */
 async function changeStatus(req, res) {
   const { status, reason = null } = req.body;
   const vendor = await withTransaction(async (db) => {
     const before = await getVendorOr404(req.params.id, db, { lock: true });
 
-    if (before.status === status) {
-      throw new ApiError(409, `Vendor is already ${status}`);
-    }
-    if (!VENDOR_STATUS_TRANSITIONS[before.status].includes(status)) {
-      throw new ApiError(409, `A ${before.status} vendor cannot be changed to ${status}`);
-    }
-    if (STATUSES_NEEDING_REASON.includes(status) && !reason) {
-      throw new ApiError(400, `A reason is required to mark a vendor ${status}`, [
-        { field: "reason", message: "reason is required" },
-      ], "VALIDATION_ERROR");
-    }
+    assertApprovalChange("vendor", before.status, status, reason);
 
     await vendorRepository.updateVendor(before.id, { status }, db);
     if (before.userId) {

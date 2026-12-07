@@ -1,115 +1,332 @@
+/**
+ * Sign-up and sign-in for every user type.
+ *
+ *   customer          registers and is signed in at once
+ *   vendor            registers with business details; waits for approval
+ *   delivery_partner  registers with town and vehicle; waits for approval
+ *   super_admin       never registers; created by the seeder or another admin
+ *
+ * Each app signs in only its own users ("app": customer | vendor | rider; the
+ * admin panel uses POST /admin/login). Sessions: see session.service.js.
+ */
 const bcrypt = require("bcryptjs");
 const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
-const { signToken } = require("../../utils/jwt");
-const { APPROVAL_REQUIRED_ROLES, sanitizeUser } = require("./auth.modal");
+const { withTransaction } = require("../../config/db");
+const auditRepository = require("../audit/audit.repository");
+const vendorRepository = require("../vendor/vendor.repository");
+const riderRepository = require("../rider/rider.repository");
+const serviceAreaRepository = require("../serviceArea/serviceArea.repository");
 const authRepository = require("./auth.repository");
+const sessionService = require("./session.service");
+const otpService = require("./otp.service");
+const { APP_ROLES, sanitizeUser } = require("./auth.modal");
 
-function buildAuthPayload(user) {
-  const safeUser = sanitizeUser(user);
-  const token = signToken({
-    id: safeUser.id,
-    role: safeUser.role,
-    phone: safeUser.phone,
-    email: safeUser.email,
-  });
-  return { user: safeUser, token };
-}
+const BCRYPT_ROUNDS = 10;
 
-// Compared against when no user matches, so a wrong email takes as long as a
+// Compared against when no user matches, so a wrong phone takes as long as a
 // wrong password and response times do not reveal which accounts exist.
-const DUMMY_HASH = bcrypt.hashSync("timing-equaliser-not-a-real-password", 10);
+const DUMMY_HASH = bcrypt.hashSync("timing-equaliser-not-a-real-password", BCRYPT_ROUNDS);
 
-async function authenticateCredentials({ email, phone, password, requiredRole = null }) {
+const INVALID_CREDENTIALS = () => new ApiError(401, "Invalid credentials", [], "INVALID_CREDENTIALS");
+
+function fieldError(field, message, status = 400) {
+  return new ApiError(status, message, [{ field, message }], status === 409 ? "CONFLICT" : "VALIDATION_ERROR");
+}
+
+// ---------------------------------------------------------------- helpers
+
+async function assertPhoneAndEmailFree(phone, email, db) {
+  if (await authRepository.findUserByPhone(phone, db)) {
+    throw fieldError("phone", "This phone number is already registered", 409);
+  }
+  if (email && (await authRepository.findUserByEmail(email, db))) {
+    throw fieldError("email", "This email is already registered", 409);
+  }
+}
+
+/** Why an account that knows its password still cannot sign in. */
+async function inactiveAccountError(user) {
+  let status = null;
+  if (user.role === "vendor") {
+    status = (await vendorRepository.findVendorByUserId(user.id))?.status || "pending";
+  } else if (user.role === "delivery_partner") {
+    status = (await riderRepository.findById(user.id))?.status || "pending";
+  }
+  if (status === "pending") {
+    return new ApiError(403, "Your registration is waiting for approval. We will let you know once it is approved.", [], "ACCOUNT_PENDING");
+  }
+  if (status === "rejected") {
+    return new ApiError(403, "Your registration was not approved. Please contact support.", [], "ACCOUNT_REJECTED");
+  }
+  if (status === "suspended") {
+    return new ApiError(403, "Your account is suspended. Please contact support.", [], "ACCOUNT_SUSPENDED");
+  }
+  return new ApiError(403, "Your account is disabled. Please contact support.", [], "ACCOUNT_DISABLED");
+}
+
+/**
+ * Checks that run after the user has proved who they are (password or code):
+ * the account belongs to this app and is allowed to sign in.
+ */
+async function assertCanSignIn(user, app) {
+  if (user.role !== APP_ROLES[app]) {
+    throw new ApiError(403, "This account cannot sign in to this app.", [], "WRONG_APP");
+  }
+  if (!user.is_active) throw await inactiveAccountError(user);
+}
+
+async function checkPassword(user, password) {
+  const valid = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
+  return Boolean(user) && valid;
+}
+
+/** Password sign-in shared by the apps and the admin panel. */
+async function signInWithPassword(req, { email, phone, password }, app) {
   const user = await authRepository.findUserByIdentifier({ email, phone });
-  const isPasswordValid = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
-  if (!user || !isPasswordValid) {
-    throw new ApiError(401, "Invalid credentials");
-  }
-
-  // Only someone who knows the password learns that the account is inactive.
-  if (!user.is_active) {
-    throw new ApiError(403, "Account is inactive or awaiting approval");
-  }
-
-  if (requiredRole && user.role !== requiredRole) {
-    throw new ApiError(403, "Access denied: admin privileges required");
-  }
-
-  return buildAuthPayload(user);
+  if (!(await checkPassword(user, password))) throw INVALID_CREDENTIALS();
+  await assertCanSignIn(user, app);
+  const tokens = await withTransaction((db) => sessionService.startSession(user, app, req, db));
+  return { user: sanitizeUser(user), ...tokens };
 }
 
-function health(req, res) {
-  return sendSuccess(res, { message: "Auth module is ready" });
+/** The signed-in user with their vendor or rider profile. */
+async function profileOf(user) {
+  const data = sanitizeUser(user);
+  if (user.role === "vendor") data.vendor = await vendorRepository.findVendorByUserId(user.id);
+  if (user.role === "delivery_partner") data.deliveryPartner = await riderRepository.findById(user.id);
+  return data;
 }
 
-async function register(req, res) {
-  const { name, email = null, phone, password, role = "customer" } = req.body;
+// ---------------------------------------------------------------- registration
 
-  const existingPhone = await authRepository.findUserByPhone(phone.trim());
-  if (existingPhone) {
-    throw new ApiError(409, "Phone number is already registered");
-  }
-
-  if (email) {
-    const existingEmail = await authRepository.findUserByEmail(email.trim());
-    if (existingEmail) {
-      throw new ApiError(409, "Email is already registered");
-    }
-  }
-
-  const passwordHash = await bcrypt.hash(password, 10);
-  // Vendors and delivery partners must be verified and activated by the Super Admin
-  // before they can sign in (docs: partner onboarding and rider onboarding).
-  const needsApproval = APPROVAL_REQUIRED_ROLES.includes(role);
-  const user = await authRepository.createUser({
-    name,
-    email,
-    phone,
-    passwordHash,
-    role,
-    isActive: !needsApproval,
+async function registerCustomer(req, res) {
+  const { name, phone, email = null, password } = req.body;
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const result = await withTransaction(async (db) => {
+    await assertPhoneAndEmailFree(phone, email, db);
+    const user = await authRepository.createUser({ name, phone, email, passwordHash, role: "customer" }, db);
+    const tokens = await sessionService.startSession(user, "customer", req, db);
+    return { user: sanitizeUser(user), ...tokens };
   });
+  return sendSuccess(res, { statusCode: 201, message: "Welcome! Your account is ready.", data: result });
+}
 
-  if (needsApproval) {
-    return sendSuccess(res, {
-      statusCode: 201,
-      message: "Registration received. You can sign in after an admin approves your account.",
-      data: { user: sanitizeUser(user), token: null },
+/** A shop owner applies; the Super Admin approves the vendor before sign-in. */
+async function registerVendor(req, res) {
+  const { name, phone, email = null, password, businessName, gstin = null } = req.body;
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const result = await withTransaction(async (db) => {
+    await assertPhoneAndEmailFree(phone, email, db);
+    const user = await authRepository.createUser(
+      { name, phone, email, passwordHash, role: "vendor", isActive: false },
+      db
+    );
+    const vendorId = await vendorRepository.createVendor(
+      { userId: user.id, businessName, ownerName: name, phone, email, gstin },
+      db
+    );
+    await auditRepository.record(db, {
+      actorId: user.id,
+      action: "vendor.register",
+      entityType: "vendor",
+      entityId: vendorId,
+      after: { businessName, phone },
     });
-  }
-
+    return { user: sanitizeUser(user), vendor: await vendorRepository.findVendorById(vendorId, db) };
+  });
   return sendSuccess(res, {
     statusCode: 201,
-    message: "User registered successfully",
-    data: buildAuthPayload(user),
+    message: "Registration received. You can sign in once our team approves your shop.",
+    data: result,
   });
 }
 
-async function login(req, res) {
-  const { email, phone, password } = req.body;
-  const authData = await authenticateCredentials({ email, phone, password });
+/** A rider applies for a town; the Super Admin approves them before sign-in. */
+async function registerRider(req, res) {
+  const { name, phone, email = null, password, serviceAreaId, vehicleType, vehicleNumber = null } = req.body;
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const result = await withTransaction(async (db) => {
+    if (!(await serviceAreaRepository.findAreaById(serviceAreaId, db))) {
+      throw fieldError("serviceAreaId", "Service area not found");
+    }
+    await assertPhoneAndEmailFree(phone, email, db);
+    const user = await authRepository.createUser(
+      { name, phone, email, passwordHash, role: "delivery_partner", isActive: false },
+      db
+    );
+    await riderRepository.createProfile({ userId: user.id, serviceAreaId, vehicleType, vehicleNumber }, db);
+    await auditRepository.record(db, {
+      actorId: user.id,
+      action: "delivery_partner.register",
+      entityType: "delivery_partner",
+      entityId: user.id,
+      after: { serviceAreaId, vehicleType },
+    });
+    return { user: sanitizeUser(user), deliveryPartner: await riderRepository.findById(user.id, db) };
+  });
   return sendSuccess(res, {
-    message: "Login successful",
-    data: authData,
+    statusCode: 201,
+    message: "Registration received. You can sign in once our team approves you.",
+    data: result,
   });
 }
+
+// ---------------------------------------------------------------- sign in and out
+
+async function login(req, res) {
+  const data = await signInWithPassword(req, req.body, req.body.app);
+  return sendSuccess(res, { message: "Signed in", data });
+}
+
+async function refresh(req, res) {
+  const tokens = await sessionService.refresh(req.body.refreshToken);
+  return sendSuccess(res, { message: "Session renewed", data: tokens });
+}
+
+async function logout(req, res) {
+  await authRepository.revokeSession(req.user.sessionId, "logout");
+  return sendSuccess(res, { message: "Signed out" });
+}
+
+async function logoutAll(req, res) {
+  const count = await authRepository.revokeAllSessions(req.user.id, "logout_all");
+  return sendSuccess(res, { message: "Signed out on all devices", data: { sessionsEnded: count } });
+}
+
+async function listSessions(req, res) {
+  const sessions = await authRepository.listActiveSessions(req.user.id);
+  const data = sessions.map((s) => ({
+    id: s.id,
+    app: s.app,
+    userAgent: s.user_agent,
+    ipAddress: s.ip_address,
+    createdAt: s.created_at,
+    lastUsedAt: s.last_used_at,
+    expiresAt: s.expires_at,
+    isCurrent: s.id === req.user.sessionId,
+  }));
+  return sendSuccess(res, { message: "Signed-in devices fetched", data });
+}
+
+async function revokeOneSession(req, res) {
+  const ended = await authRepository.revokeSession(req.params.id, "logout_device", undefined, { userId: req.user.id });
+  if (!ended) throw new ApiError(404, "Session not found");
+  return sendSuccess(res, { message: "Device signed out" });
+}
+
+// ---------------------------------------------------------------- profile and password
 
 async function me(req, res) {
   const user = await authRepository.findUserById(req.user.id);
-  if (!user) {
-    throw new ApiError(404, "User not found");
-  }
-  return sendSuccess(res, {
-    message: "Profile fetched",
-    data: sanitizeUser(user),
+  return sendSuccess(res, { message: "Profile fetched", data: await profileOf(user) });
+}
+
+async function updateMe(req, res) {
+  const { name, email } = req.body;
+  const user = await withTransaction(async (db) => {
+    if (email) {
+      const owner = await authRepository.findUserByEmail(email, db);
+      if (owner && owner.id !== req.user.id) throw fieldError("email", "This email is already registered", 409);
+    }
+    return authRepository.updateProfile(req.user.id, { name, email }, db);
   });
+  return sendSuccess(res, { message: "Profile updated", data: await profileOf(user) });
+}
+
+/** Change password; every other device is signed out. */
+async function changePassword(req, res) {
+  const { currentPassword, newPassword } = req.body;
+  const user = await authRepository.findUserById(req.user.id);
+  if (!(await checkPassword(user, currentPassword))) {
+    throw fieldError("currentPassword", "Current password is wrong", 400);
+  }
+  const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+  await withTransaction(async (db) => {
+    await authRepository.setPassword(user.id, passwordHash, db);
+    await authRepository.revokeAllSessions(user.id, "password_changed", db, { exceptSessionId: req.user.sessionId });
+  });
+  return sendSuccess(res, { message: "Password changed. Other devices have been signed out." });
+}
+
+// ---------------------------------------------------------------- one-time codes
+
+const CODE_SENT_MESSAGE = "If this number has an account, a code has been sent to it.";
+
+/** Send a sign-in or password-reset code. Never reveals whether the number is registered. */
+async function requestOtp(req, res) {
+  const { phone, purpose } = req.body;
+  const user = await authRepository.findUserByPhone(phone);
+  if (!otpService.isEnabled()) {
+    await otpService.send(phone, purpose); // throws the "not available" error
+  }
+  if (user) await otpService.send(phone, purpose);
+  return sendSuccess(res, { message: CODE_SENT_MESSAGE });
+}
+
+async function loginWithOtp(req, res) {
+  const { phone, code, app } = req.body;
+  const valid = await otpService.verify(phone, "login", code);
+  const user = valid ? await authRepository.findUserByPhone(phone) : null;
+  if (!user) throw new ApiError(401, "The code is wrong or has expired", [], "INVALID_CODE");
+  await assertCanSignIn(user, app);
+  const tokens = await withTransaction(async (db) => {
+    await authRepository.markPhoneVerified(user.id, db);
+    return sessionService.startSession(user, app, req, db);
+  });
+  return sendSuccess(res, { message: "Signed in", data: { user: sanitizeUser(user), ...tokens } });
+}
+
+/** Set a new password with a code sent by SMS; every device is signed out. */
+async function resetPassword(req, res) {
+  const { phone, code, newPassword } = req.body;
+  const valid = await otpService.verify(phone, "password_reset", code);
+  const user = valid ? await authRepository.findUserByPhone(phone) : null;
+  if (!user) throw new ApiError(401, "The code is wrong or has expired", [], "INVALID_CODE");
+  const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+  await withTransaction(async (db) => {
+    await authRepository.setPassword(user.id, passwordHash, db);
+    await authRepository.markPhoneVerified(user.id, db);
+    await authRepository.revokeAllSessions(user.id, "password_reset", db);
+  });
+  return sendSuccess(res, { message: "Password changed. Please sign in with your new password." });
+}
+
+async function requestPhoneVerification(req, res) {
+  await otpService.send(req.user.phone, "verify_phone");
+  return sendSuccess(res, { message: "A code has been sent to your phone." });
+}
+
+async function verifyPhone(req, res) {
+  const valid = await otpService.verify(req.user.phone, "verify_phone", req.body.code);
+  if (!valid) throw new ApiError(400, "The code is wrong or has expired", [], "INVALID_CODE");
+  await authRepository.markPhoneVerified(req.user.id);
+  const user = await authRepository.findUserById(req.user.id);
+  return sendSuccess(res, { message: "Phone number verified", data: await profileOf(user) });
+}
+
+function health(req, res) {
+  return sendSuccess(res, { message: "Auth module is ready", data: { otpEnabled: otpService.isEnabled() } });
 }
 
 module.exports = {
   health,
-  register,
+  registerCustomer,
+  registerVendor,
+  registerRider,
   login,
+  refresh,
+  logout,
+  logoutAll,
+  listSessions,
+  revokeOneSession,
   me,
-  authenticateCredentials,
+  updateMe,
+  changePassword,
+  requestOtp,
+  loginWithOtp,
+  resetPassword,
+  requestPhoneVerification,
+  verifyPhone,
+  signInWithPassword,
 };

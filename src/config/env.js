@@ -2,6 +2,12 @@ const dotenv = require("dotenv");
 
 dotenv.config({ quiet: true });
 
+/** "1500" -> 1500; unset or empty -> null. */
+function optionalInt(value) {
+  if (value === undefined || value.trim() === "") return null;
+  return Number(value);
+}
+
 const EXAMPLE_JWT_SECRET = "change-this-secret";
 const EXAMPLE_ADMIN_PASSWORD = "change-this-password";
 
@@ -12,7 +18,48 @@ const env = {
   databaseUrl: process.env.DATABASE_URL || "",
   // No fallback: a missing secret must stop the server, not silently use a known value.
   jwtSecret: process.env.JWT_SECRET || "",
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
+  // Short-lived access token; the app renews it with the refresh token.
+  accessTokenTtl: process.env.ACCESS_TOKEN_TTL || "15m",
+  refreshTokenDays: Number(process.env.REFRESH_TOKEN_DAYS) || 30,
+  otp: {
+    // The SMS provider is not chosen yet (docs D-020), so OTP is off by default.
+    // "console" prints codes in the server log: for development only.
+    provider: process.env.OTP_PROVIDER || "disabled",
+    ttlMinutes: Number(process.env.OTP_TTL_MINUTES) || 5,
+    maxAttempts: Number(process.env.OTP_MAX_ATTEMPTS) || 5,
+  },
+  // Where catalogue pictures are kept (src/services/storage).
+  storage: {
+    // disabled | supabase | memory (tests only)
+    driver: process.env.STORAGE_DRIVER || "disabled",
+    supabase: {
+      url: process.env.SUPABASE_URL || "",
+      serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || "",
+      bucket: process.env.SUPABASE_STORAGE_BUCKET || "",
+    },
+  },
+  images: {
+    // Technical upload limits, not business rules; change them in .env.
+    maxBytes: Number(process.env.IMAGE_MAX_BYTES) || 5 * 1024 * 1024,
+    maxPerProduct: Number(process.env.IMAGE_MAX_PER_PRODUCT) || 8,
+  },
+  // Ordering (Phase 3). Business values that are still pending stay unset, and
+  // ordering stays off until they are decided and put in .env.
+  orders: {
+    // COD is the only supported method until online payment is integrated.
+    paymentMethods: (process.env.ORDER_PAYMENT_METHODS || "")
+      .split(",")
+      .map((m) => m.trim())
+      .filter(Boolean),
+    // One delivery fee per checkout (D-030); the amount is D-013. Unset = ordering off.
+    deliveryFeePaise: optionalInt(process.env.DELIVERY_FEE_PAISE),
+    // Minimum items total per checkout (D-014). Unset = no minimum.
+    minOrderPaise: optionalInt(process.env.MIN_ORDER_PAISE),
+    // At most this many shops in one checkout (D-030: 3–4, starting at 4).
+    maxShopsPerCheckout: Number(process.env.MAX_SHOPS_PER_CHECKOUT) || 4,
+    // Technical limit on one cart line, not a business rule.
+    maxQuantityPerItem: Number(process.env.MAX_QUANTITY_PER_ITEM) || 50,
+  },
   adminSeed: {
     name: process.env.ADMIN_NAME || "Super Admin",
     email: process.env.ADMIN_EMAIL || "admin@apnablinkit.com",
@@ -32,10 +79,42 @@ function getEnvProblems({ forSeeder = false } = {}) {
 
   if (!env.databaseUrl) problems.push("DATABASE_URL is required.");
   if (!env.jwtSecret) problems.push("JWT_SECRET is required.");
+  if (!["disabled", "console"].includes(env.otp.provider)) {
+    problems.push("OTP_PROVIDER must be 'disabled' or 'console' until an SMS provider is integrated.");
+  }
+
+  if (!["disabled", "supabase", "memory"].includes(env.storage.driver)) {
+    problems.push("STORAGE_DRIVER must be 'disabled', 'supabase' or 'memory'.");
+  }
+  if (env.storage.driver === "supabase") {
+    const { url, serviceKey, bucket } = env.storage.supabase;
+    if (!/^https:\/\/\S+$/.test(url)) problems.push("SUPABASE_URL must be the project's https URL when STORAGE_DRIVER=supabase.");
+    if (!serviceKey) problems.push("SUPABASE_SERVICE_ROLE_KEY is required when STORAGE_DRIVER=supabase.");
+    if (!bucket) problems.push("SUPABASE_STORAGE_BUCKET is required when STORAGE_DRIVER=supabase.");
+  }
+
+  const { paymentMethods, deliveryFeePaise, minOrderPaise, maxShopsPerCheckout } = env.orders;
+  if (paymentMethods.some((m) => m !== "cod")) {
+    problems.push("ORDER_PAYMENT_METHODS may only list 'cod' until online payment is integrated.");
+  }
+  for (const [name, value] of [["DELIVERY_FEE_PAISE", deliveryFeePaise], ["MIN_ORDER_PAISE", minOrderPaise]]) {
+    if (value !== null && !(Number.isInteger(value) && value >= 0)) {
+      problems.push(`${name} must be a whole number of paise (₹15 = 1500).`);
+    }
+  }
+  if (!(Number.isInteger(maxShopsPerCheckout) && maxShopsPerCheckout >= 1)) {
+    problems.push("MAX_SHOPS_PER_CHECKOUT must be a whole number of at least 1.");
+  }
 
   if (isProduction) {
+    if (env.storage.driver === "memory") {
+      problems.push("STORAGE_DRIVER=memory keeps files in memory and must not be used in production.");
+    }
     if (env.jwtSecret === EXAMPLE_JWT_SECRET || env.jwtSecret.length < 32) {
       problems.push("JWT_SECRET must be a random value of at least 32 characters in production.");
+    }
+    if (env.otp.provider === "console") {
+      problems.push("OTP_PROVIDER=console prints codes in the log and must not be used in production.");
     }
     if (env.corsOrigin === "*") {
       problems.push("CORS_ORIGIN must list the allowed origins in production, not '*'.");

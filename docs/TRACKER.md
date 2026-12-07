@@ -1,0 +1,135 @@
+# Backend Work Tracker
+
+Pick up work from here. Each task follows the phase plan in
+`../docs/07_CLAUDE_CODE/03_PHASED_IMPLEMENTATION_PLAN.md` (admin repo) and the
+rules in the project docs. Update this file in the same commit as the work.
+
+**Status:** ✅ done · 🟡 in progress · ⬜ not started · ⛔ blocked (needs a business decision)
+
+**Branch:** `feat/docs-alignment` · **Last updated:** 2026-12-03
+
+## How to run
+
+```powershell
+npm install
+npm run migrate          # apply database migrations (npm run migrate:status to check)
+npm run seed             # Super Admin, default categories, starting towns (needs ADMIN_PASSWORD)
+npm run dev              # start the API
+npm test                 # unit tests, no database needed
+$env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rolled back afterwards
+```
+
+- Never point `test:db` or `migrate` at production by accident: check `DATABASE_URL` first.
+- Never edit a migration that has been applied anywhere. Add a new numbered file.
+
+## Decisions already made
+
+| Topic | Decision |
+|---|---|
+| Fulfilment model | Bilhaur launches with partner local shops only (D-002, 2026-12-03). Hubs stay supported in the same `stores` table (`source_type`) for later. |
+| Customer browsing | Shop-first (D-026): pick a shop, then see that shop's items. The cart may mix shops; checkout makes one store order per shop under one payment (D-003, D-029). Search shows the shop beside each result. Shop ranking pending (D-027). |
+| Ids | UUID everywhere. |
+| Response format | `{ success, message, data, meta, error }`; errors carry `error.code` and `error.fields`. |
+| Roles | `customer`, `vendor`, `delivery_partner`, `super_admin`. The role is read from the database on every request. |
+| Admin APIs | Under `/api/v1/admin/...`, Super Admin only, every change written to `audit_logs`. |
+| Phone format | Stored as `+91XXXXXXXXXX`. |
+| Sessions | 15-minute access token + 30-day single-use refresh token; see [`docs/API.md`](API.md). |
+| Tests against a DB | Run inside one transaction that is rolled back (`test-support/db.js`). |
+| Database connections | `src/config/db.js` keeps 2 connections open (opened at start-up, idle limit 10 min, TCP keep-alive): a new connection to the hosted database takes 0.5–3 s. List APIs send their count and row queries together. Each query to the Singapore database still costs ~90 ms; for production prefer a Mumbai (`ap-south-1`) database. |
+
+## Phase 0 — Foundation
+
+| Status | Task | Notes |
+|---|---|---|
+| ✅ | Env validation, safe defaults | `src/config/env.js`; server and seeder stop on bad config. |
+| ✅ | Error handling and response envelope | `src/middlewares/error.middleware.js`, `src/utils/apiResponse.js`. |
+| ✅ | SQL migrations | `src/database/migrate.js`, files in `src/database/migrations/`. |
+| ✅ | Request validation helper | `src/utils/schema.js` (rejects unknown fields). |
+| ✅ | Test setup | `test/api.test.js` (no DB), `test/*.db.test.js` (real DB, rolled back). |
+| ⬜ | Request ids and structured logger | Docs: "Add request IDs for tracing". |
+| ⬜ | OpenAPI spec | Docs require one before client integration. [`docs/API.md`](API.md) is the interim contract. |
+| ⬜ | CI pipeline | Run `npm test` on every push. |
+| ⬜ | DB TLS certificate check | `src/config/db.js` uses `rejectUnauthorized: false`; needs Supabase CA file. |
+
+## Phase 1 — Identity and operational foundations
+
+| Status | Task | Notes |
+|---|---|---|
+| ✅ | Role checks and ownership on existing routes | `requireRoles(...)` in `src/middlewares/auth.middleware.js`. |
+| ✅ | Phase 1 schema | Migration `001_phase1_foundation.sql`. |
+| ✅ | Service areas and zones (admin + public) | `src/modules/serviceArea/`. |
+| ✅ | Vendors with approval / suspension | `src/modules/vendor/`. |
+| ✅ | Stores and hubs: zones, hours, status, order intake | `src/modules/store/`. |
+| ✅ | Audit log | `src/modules/audit/`, `GET /admin/audit-logs`. |
+| ✅ | Full sign-in flow for all user types | See "Auth" below. |
+| ✅ | Customer addresses | `src/modules/address/`, `/customer/addresses`. Only served zones accepted (`NOT_SERVICEABLE`); one default; support view `GET /admin/users/:id/addresses`. |
+| ⬜ | Address map pin / auto-detect zone from location | Customer picks the zone today. Needs zone boundaries (polygons or PIN codes) first. |
+
+### Auth
+
+| Status | Task | Notes |
+|---|---|---|
+| ✅ | Sessions with refresh tokens, logout, revocation | Migration `002_auth_sessions_and_riders.sql`, `src/modules/auth/session.service.js`. Refresh tokens rotate; reuse ends the session. |
+| ✅ | Registration: customer, vendor (with business details), rider (with vehicle and town) | `POST /auth/register/{customer,vendor,rider}`. Vendors and riders start pending. |
+| ✅ | Login per app (customer / vendor / rider / admin) with clear pending/suspended messages | `POST /auth/login` with `app`; `POST /admin/login`. |
+| ✅ | Profile, change password, list and sign out devices | `/auth/me`, `/auth/password/change`, `/auth/sessions`. |
+| ✅ | OTP: login, password reset, phone verification | `src/modules/auth/otp.service.js`. Ships disabled (⛔ D-020). Add the SMS provider there once chosen. |
+| ✅ | Rider approval (admin) and rider online/offline | `src/modules/rider/`, `/admin/delivery-partners`, `PATCH /delivery/availability`. |
+| ✅ | Admin user management and creating staff | `src/modules/user/`, `/admin/users`. |
+| ✅ | Vendor app: own stores, pause/resume own store | `/vendor/stores`. |
+| ⬜ | Real SMS provider | Blocked on D-020. |
+| ⬜ | Finer staff roles (operations, support, finance) | Only `super_admin` exists; docs' "Staff & Roles" needs a permission model. |
+
+## Admin panel connection
+
+| Status | Task | Notes |
+|---|---|---|
+| ✅ | Sign-in, token refresh, sign-out, change password | Panel `src/lib/http.ts` (refresh once on 401, shared between parallel calls), `src/lib/api.ts`. |
+| ✅ | Live screens: dashboard, towns + zones, vendors, stores/hubs (zones, hours, go-live, pause), riders (approve), customers (block), staff (add), audit log | Mapping per screen in panel `src/lib/live.ts`. Other screens show sample data with a notice. |
+| ✅ | Catalogue screen: products, pack sizes, go live / hide, categories tab | Panel `catalogue/`, `components/Variants.tsx`, `components/Categories.tsx`. |
+| ✅ | Images in the panel | `components/Images.tsx`: product page gallery (upload several, make main, move, delete), category picture (add / change / remove), thumbnails in the product and category lists. |
+| ✅ | Panel theme: orange + warm neutrals, light and dark | All colours are tokens in panel `src/app/globals.css` (`brand-*`, `slate-*`, `surface`, `page`); the dark theme is the `.dark` block with the same names. Toggle in the top bar and on sign-in; follows the device until chosen. Product name is still the `PROJECT_NAME` placeholder (D-011). |
+| ✅ | Panel UI polish | Phone menu drawer with backdrop, sticky top bar, lists as cards on phones, scrolling tabs and tables, shared input / button styles (`components/ui.tsx`), form errors shown under their field, loading placeholders. |
+| ✅ | Store listings in the panel | Catalogue "Store listings" tab, store page Listings tab, add/edit form (prices typed in rupees, sent as paise). |
+| ✅ | Backend additions for the panel | `GET /admin/zones`, `GET /admin/zones/:id`, store `zoneNames`/`openDays`, dashboard pending counts. |
+| ⬜ | Edit / disable staff from the panel | Needs finer staff roles first (see Auth). Disable works today through `POST /admin/users/:id/status`. |
+| ⬜ | Panel password reset | Waits for the SMS provider (⛔ D-020); the panel says so. |
+| ⬜ | Remaining panel screens | Switch each to live in `src/lib/live.ts` as its backend phase lands (orders, catalogue, inventory, payments …). |
+
+## Phase 2 — Catalogue and inventory (**next**)
+
+| Status | Task | Notes |
+|---|---|---|
+| ✅ | Product master and variants (admin) | Migration `003_catalogue.sql`, `src/modules/product/`. Products start hidden; going live needs an active pack size and category (`NOT_READY`). SKUs made when not given. No price or stock on products (D-022). |
+| ✅ | Product and category images | Storage: Supabase Storage, behind `src/services/storage` (driver from `STORAGE_DRIVER`; off until the keys are in `.env`). Migration `006_catalogue_images.sql`: `product_images` (several per product, first is the main one) and `categories.image_key`. Admin upload / delete / reorder, type read from the file, size and count limits from config, all audited. `imageUrl` in admin and public APIs (`/categories`, `/stores/:id/products`, `/search`). Tests: `test/images.db.test.js` (files kept in memory). |
+| ⬜ | Switch image storage on | Create a public bucket in Supabase and add `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` to `.env`, then upload one picture from the panel to confirm. Not yet checked against real Supabase Storage. |
+| ⬜ | Smaller image sizes (thumbnails) | Pictures are served as uploaded. Resize on upload or use the storage provider's transforms when the customer app needs it. |
+| ✅ | Store listings (price, availability per store/hub) | Migration `004_store_listings.sql`, `src/modules/listing/`. Price and MRP in paise; price never above MRP. Hubs default to `tracked` stock, partner stores to `untracked` (marked available by hand). Vendors edit their own stores' listings. `isSellable` says whether customers can buy it. |
+| ⬜ | Searchable pack-size picker in the panel | The listing form loads the first 100 pack sizes; `GET /admin/variants?search=` is ready for a search box. |
+| ✅ | Inventory balances and stock movements | Migration `005_inventory.sql`, `src/modules/inventory/`. Per store and pack size, for `tracked` listings only. Every change is a row in `stock_movements` (actor, reason, reference, balance after); rows cannot be edited or deleted. Database checks keep `on_hand ≥ reserved ≥ 0`. `inventory.service.recordMovement` locks the balance row and is what reservations will use. Tracked listings sell only while stock is free. Optional low-stock level per listing. |
+| ✅ | Inventory screen in the panel | Inventory page: counted stock (with in / low / out of stock filter) and all stock movements. Listing edit page: stock figures, "Save entry" form (received, count, damaged, expired, returned, correction) and history. Stock column on listings; Stock mode and low-stock level on the listing form. Backend added `inStock` filter on listings and `search` on stock movements. |
+| ✅ | Stock reservations | Placing a checkout holds counted stock per line (`reservation` movement + `stock_reservations` row), in a fixed store/pack order so two checkouts never deadlock; cancelling gives it back (`reservation_release`). Row locks and database checks stop overselling; the test reserves the last pack for two customers one after the other (a true two-connection race cannot run inside the rolled-back test database). |
+| ⬜ | Stock hold expiry and sale deduction | When an unconfirmed hold expires and when held stock becomes a `sale_deduction` (at handover to the rider?) are business policy (docs 05/03); not coded yet. |
+| ✅ | Category tree admin (create, rename, move, reorder, switch off) | `src/modules/category/`, `/admin/categories`. Two levels; cannot switch off while it has active products or subcategories. |
+| ✅ | Customer catalogue (shop-first browse) | `src/modules/catalogue/`: `GET /stores?zoneId=`, `GET /stores/:id`, `GET /stores/:id/products`, `GET /search?q=&zoneId=` (D-026). Shops with nothing on the shelf are hidden. Replaces the old public store list. Shop order still pending D-027 (one place: `STORE_ORDER` in `catalogue.repository.js`). |
+
+## Phase 3 onwards
+
+| Status | Phase | Notes |
+|---|---|---|
+| ✅ | 3 Customer commerce: cart, checkout quote, orders | Migration `007_cart_checkout_orders.sql`; `src/modules/cart/`, `src/modules/order/`. Multi-shop cart (D-029, up to `MAX_SHOPS_PER_CHECKOUT`, default 4) → one checkout (address copy, one delivery fee, payment) → one order per shop with price-copied items and status history. Quote lists blockers; placing rechecks everything in one transaction, checks the expected total (`PRICE_CHANGED`) and is safe to repeat (`idempotencyKey`). Admin order list, detail and cancel. **Ordering stays off** until `ORDER_PAYMENT_METHODS` and `DELIVERY_FEE_PAISE` are set (D-013, D-017, D-019). Tests: `test/checkout.db.test.js`. |
+| ⬜ | Orders screen in the panel | `/admin/orders` list, detail and cancel are ready; the panel's Orders page still shows placeholder data. Dashboard order counts too. |
+| ⬜ | Vendor quick price/availability update | Vegetable prices change daily; the vendor app needs a fast list to edit price and mark items available. `PATCH /vendor/listings/:id` already supports it. |
+| ⬜ | 4 Vendor operations: order queue, accept/reject, ready — **next task** | Vendor sees only their own store orders (`orders.store_id`); a rejected order is cancelled alone and releases its held stock (reuse `order.service.cancel`). Response window pending (⛔). |
+| ⬜ | 5 Payments | Provider pending (⛔ D-019). |
+| ⬜ | 6 Delivery: dispatch, assignments, proof | Placeholder `delivery` module to replace. One delivery task per checkout: one rider, a pickup stop per shop, then the customer (D-030). |
+| ⬜ | 7 Admin finance: COD, ledgers, settlements, support, reports | Commission, payout, COD rules pending (⛔ D-012, D-015, D-017). |
+| ⬜ | 8 Pilot readiness | Security review, backups, load test. |
+
+## Open business decisions that block code
+
+D-012 commission · D-013 delivery fee · D-014 minimum order · D-015 payout cycle ·
+D-016 rider earnings · D-017 COD policy · D-018 cancellation/refund · D-019 payment
+provider · D-020 OTP/SMS provider · D-021 village schedule · D-027 shop order ·
+D-028 loose produce weight. Until decided, code uses
+configuration with a safe disabled default and never hard-codes a value.

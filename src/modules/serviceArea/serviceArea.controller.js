@@ -1,7 +1,7 @@
 const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
 const { withTransaction } = require("../../config/db");
-const { slugify } = require("../../utils/rows");
+const { slugify, pageMeta } = require("../../utils/rows");
 const auditRepository = require("../audit/audit.repository");
 const repo = require("./serviceArea.repository");
 
@@ -99,6 +99,18 @@ async function update(req, res) {
 
 // ---------------------------------------------------------------- admin: zones
 
+async function listZones(req, res) {
+  const { items, total } = await repo.listAllZones(req.validQuery);
+  return sendSuccess(res, { message: "Zones fetched", data: items, meta: pageMeta(req.validQuery, total) });
+}
+
+async function getZone(req, res) {
+  const zone = await repo.findZoneById(req.params.zoneId);
+  if (!zone) throw new ApiError(404, "Zone not found");
+  const area = await repo.findAreaById(zone.serviceAreaId);
+  return sendSuccess(res, { message: "Zone fetched", data: { ...zone, serviceAreaName: area.name } });
+}
+
 async function createZone(req, res) {
   const zone = await withTransaction(async (db) => {
     if (!(await repo.lockArea(req.params.id, db))) throw new ApiError(404, "Service area not found");
@@ -156,4 +168,4 @@ async function updateZone(req, res) {
   return sendSuccess(res, { message: "Zone updated", data: zone });
 }
 
-module.exports = { listPublic, list, getById, create, update, createZone, updateZone };
+module.exports = { listPublic, list, getById, create, update, createZone, listZones, getZone, updateZone };

@@ -10,7 +10,7 @@
     "migrate:status": "node src/database/migrate.js status",
     "seed": "node src/seeders/index.js",
     "test": "node --test",
-    "test:db": "node --test --test-concurrency=1 test/phase1.db.test.js"
+    "test:db": "node --test --test-concurrency=1 \"test/*.db.test.js\""
   },
   "keywords": [],
   "author": "",

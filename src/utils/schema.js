@@ -9,6 +9,8 @@
  *     vendorId: { type: "uuid", nullable: true },
  *     latitude: { type: "number", min: -90, max: 90 },
  *     opensAt: { type: "time" },              // "HH:MM"
+ *     phone: { type: "phone" },               // normalised to +91XXXXXXXXXX
+ *     password: { type: "password" },         // 8 to 72 bytes, not trimmed
  *     zoneIds: { type: "array", items: { type: "uuid" }, maxItems: 200, unique: true },
  *     hours: { type: "array", items: { type: "object", fields: {...} } } }
  *
@@ -17,6 +19,7 @@
  */
 const ApiError = require("./ApiError");
 const { isUuid } = require("./validation");
+const { normalizePhone } = require("./phone");
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -29,7 +32,7 @@ function checkValue(spec, raw, field) {
   switch (spec.type) {
     case "string": {
       if (typeof raw !== "string") return { error: `${field} must be text` };
-      let value = raw.trim();
+      let value = spec.trim === false ? raw : raw.trim();
       // Normalise case first, so e.g. a lowercase GSTIN is checked as uppercase.
       if (spec.lowercase) value = value.toLowerCase();
       if (spec.uppercase) value = value.toUpperCase();
@@ -52,6 +55,17 @@ function checkValue(spec, raw, field) {
       if (spec.integer && !Number.isInteger(raw)) return { error: `${field} must be a whole number` };
       if (spec.min !== undefined && raw < spec.min) return { error: `${field} must be at least ${spec.min}` };
       if (spec.max !== undefined && raw > spec.max) return { error: `${field} must be at most ${spec.max}` };
+      return { value: raw };
+    case "phone": {
+      const value = normalizePhone(raw);
+      if (!value) return { error: `${field} must be a valid 10-digit Indian mobile number` };
+      return { value };
+    }
+    case "password":
+      // bcrypt only uses the first 72 bytes, so longer passwords are refused.
+      if (typeof raw !== "string") return { error: `${field} must be text` };
+      if (raw.length < 8) return { error: `${field} must be at least 8 characters` };
+      if (Buffer.byteLength(raw) > 72) return { error: `${field} is too long` };
       return { value: raw };
     case "time":
       if (typeof raw !== "string" || !TIME_RE.test(raw)) return { error: `${field} must be a time like 09:30` };

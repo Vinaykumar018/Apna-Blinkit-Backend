@@ -1,15 +1,21 @@
 const express = require("express");
 const authRouter = require("./auth/auth.router");
 const adminRouter = require("./admin/admin.router");
-const categoryRouter = require("./category/category.router");
-const productRouter = require("./product/product.router");
+const category = require("./category/category.router");
+const product = require("./product/product.router");
 const serviceArea = require("./serviceArea/serviceArea.router");
 const vendor = require("./vendor/vendor.router");
 const store = require("./store/store.router");
 const auditRouter = require("./audit/audit.router");
+const rider = require("./rider/rider.router");
+const user = require("./user/user.router");
+const address = require("./address/address.router");
+const listing = require("./listing/listing.router");
+const inventory = require("./inventory/inventory.router");
+const catalogue = require("./catalogue/catalogue.router");
 const { requireRoles } = require("../middlewares/auth.middleware");
 const cartRouter = require("./cart/cart.router");
-const orderRouter = require("./order/order.router");
+const order = require("./order/order.router");
 const deliveryRouter = require("./delivery/delivery.router");
 
 const router = express.Router();
@@ -17,7 +23,8 @@ const superAdmin = requireRoles("super_admin");
 
 /** Wrap a router so every request to it must come from a Super Admin. */
 function superAdminOnly(inner) {
-  const wrapped = express.Router();
+  // mergeParams keeps ids from the mount path, e.g. /admin/stores/:id/listings.
+  const wrapped = express.Router({ mergeParams: true });
   wrapped.use(superAdmin, inner);
   return wrapped;
 }
@@ -28,17 +35,38 @@ router.use("/auth", authRouter);
 router.use("/admin/service-areas", superAdminOnly(serviceArea.adminRouter));
 router.use("/admin/zones", superAdminOnly(serviceArea.zoneAdminRouter));
 router.use("/admin/vendors", superAdminOnly(vendor.adminRouter));
+router.use("/admin/stores/:id/listings", superAdminOnly(listing.adminStoreRouter));
 router.use("/admin/stores", superAdminOnly(store.adminRouter));
+router.use("/admin/listings/:id/stock-movements", superAdminOnly(inventory.adminListingRouter));
+router.use("/admin/listings", superAdminOnly(listing.adminRouter));
+router.use("/admin/stock-movements", superAdminOnly(inventory.adminRouter));
 router.use("/admin/audit-logs", superAdminOnly(auditRouter));
+router.use("/admin/orders", superAdminOnly(order.adminRouter));
+router.use("/admin/delivery-partners", superAdminOnly(rider.adminRouter));
+router.use("/admin/users", superAdminOnly(user.adminRouter));
+router.use("/admin/categories", superAdminOnly(category.adminRouter));
+router.use("/admin/products", superAdminOnly(product.adminRouter));
+router.use("/admin/variants", superAdminOnly(product.variantAdminRouter));
 router.use("/admin", adminRouter);
+
+// Customer app.
+router.use("/customer/addresses", requireRoles("customer"), address.customerRouter);
+router.use("/customer/cart", requireRoles("customer"), cartRouter);
+router.use("/customer/checkout", requireRoles("customer"), order.checkoutRouter);
+router.use("/customer/orders", requireRoles("customer"), order.customerRouter);
+
+// Vendor app.
+router.use("/vendor/stores/:id/listings", requireRoles("vendor"), listing.vendorStoreRouter);
+router.use("/vendor/stores", requireRoles("vendor"), store.vendorRouter);
+router.use("/vendor/listings/:id/stock-movements", requireRoles("vendor"), inventory.vendorListingRouter);
+router.use("/vendor/listings", requireRoles("vendor"), listing.vendorRouter);
 
 // Public reads for the customer app.
 router.use("/service-areas", serviceArea.publicRouter);
-router.use("/stores", store.publicRouter);
-router.use("/categories", categoryRouter);
-router.use("/products", productRouter);
-router.use("/cart", cartRouter);
-router.use("/orders", orderRouter);
+// Shop-first browsing (D-026): shops for a zone, a shop's products, search across shops.
+router.use("/stores", catalogue.storeRouter);
+router.use("/search", catalogue.searchRouter);
+router.use("/categories", category.publicRouter);
 router.use("/delivery", deliveryRouter);
 
 module.exports = router;

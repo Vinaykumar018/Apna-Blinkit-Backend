@@ -1,7 +1,7 @@
 const { query } = require("../../config/db");
 
 async function getDashboardStats() {
-  const [usersRes, categoriesRes, areasRes, storesRes] = await Promise.all([
+  const [usersRes, categoriesRes, areasRes, storesRes, pendingRes] = await Promise.all([
     query(`
       SELECT
         COUNT(*) FILTER (WHERE role = 'customer')::int AS customers,
@@ -18,7 +18,15 @@ async function getDashboardStats() {
         COUNT(*) FILTER (WHERE source_type = 'hub')::int AS hubs
       FROM stores WHERE status = 'active';
     `),
+    // Work waiting for an admin decision.
+    query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM vendors WHERE status = 'pending') AS vendors,
+        (SELECT COUNT(*)::int FROM delivery_partners WHERE status = 'pending') AS riders,
+        (SELECT COUNT(*)::int FROM stores WHERE status = 'pending') AS stores;
+    `),
   ]);
+  const pending = pendingRes.rows[0] || {};
 
   const userCounts = usersRes.rows[0] || {};
   return {
@@ -30,6 +38,9 @@ async function getDashboardStats() {
     serviceAreas: areasRes.rows[0]?.total || 0,
     activeStores: storesRes.rows[0]?.stores || 0,
     activeHubs: storesRes.rows[0]?.hubs || 0,
+    pendingVendors: pending.vendors || 0,
+    pendingRiders: pending.riders || 0,
+    pendingStores: pending.stores || 0,
     products: 0,
     orders: 0,
   };

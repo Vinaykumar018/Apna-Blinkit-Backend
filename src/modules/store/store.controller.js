@@ -46,16 +46,6 @@ async function changeStore(req, action, change) {
 
 // ---------------------------------------------------------------- public
 
-/** Stores and hubs a customer can order from in a town or zone. */
-async function listPublic(req, res) {
-  const { serviceAreaId, zoneId } = req.validQuery;
-  if (!serviceAreaId && !zoneId) {
-    throw fieldError("serviceAreaId", "Pass serviceAreaId or zoneId");
-  }
-  const stores = await storeRepository.listPublicStores({ serviceAreaId, zoneId });
-  return sendSuccess(res, { message: "Stores fetched", data: stores });
-}
-
 // ---------------------------------------------------------------- admin
 
 async function list(req, res) {
@@ -200,4 +190,41 @@ async function setAccepting(req, res) {
   });
 }
 
-module.exports = { listPublic, list, getById, create, update, setZones, setHours, changeStatus, setAccepting };
+// ---------------------------------------------------------------- vendor app
+
+/** The signed-in vendor's own (approved) business. */
+async function currentVendor(req) {
+  const vendor = await vendorRepository.findVendorByUserId(req.user.id);
+  if (!vendor || vendor.status !== "active") {
+    throw new ApiError(403, "Your vendor account is not active", [], "FORBIDDEN");
+  }
+  return vendor;
+}
+
+async function listMine(req, res) {
+  const vendor = await currentVendor(req);
+  const { items } = await storeRepository.listStores({ vendorId: vendor.id, page: 1, pageSize: 100 });
+  return sendSuccess(res, { message: "Your stores fetched", data: items });
+}
+
+/** A vendor pauses or resumes orders for one of their own stores. */
+async function setMyAccepting(req, res) {
+  const vendor = await currentVendor(req);
+  const store = await storeRepository.findStoreById(req.params.id);
+  // Someone else's store looks the same as a missing one.
+  if (!store || store.vendorId !== vendor.id) throw new ApiError(404, "Store not found");
+  return setAccepting(req, res);
+}
+
+module.exports = {
+  list,
+  getById,
+  create,
+  update,
+  setZones,
+  setHours,
+  changeStatus,
+  setAccepting,
+  listMine,
+  setMyAccepting,
+};

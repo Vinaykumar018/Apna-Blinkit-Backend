@@ -6,6 +6,7 @@ const bcrypt = require("bcryptjs");
 const env = require("../config/env");
 const { query, getPool } = require("../config/db");
 const { assertSchemaUpToDate } = require("../database/migrate");
+const { normalizePhone } = require("../utils/phone");
 const { DEFAULT_CATEGORIES } = require("../modules/category/category.modal");
 
 // Starting towns. They are created inactive: the Super Admin switches a town on
@@ -20,13 +21,15 @@ function toSlug(name) {
 }
 
 async function seedSuperAdmin() {
-  const { name, email, phone, password } = env.adminSeed;
+  const { name, email, password } = env.adminSeed;
+  const phone = normalizePhone(env.adminSeed.phone);
+  if (!phone) throw new Error("ADMIN_PHONE must be a valid 10-digit Indian mobile number.");
   const passwordHash = await bcrypt.hash(password, 10);
 
   const result = await query(
     `
-      INSERT INTO users (name, email, phone, password_hash, role, is_active)
-      VALUES ($1, LOWER($2), $3, $4, 'super_admin', TRUE)
+      INSERT INTO users (name, email, phone, password_hash, role, is_active, password_changed_at)
+      VALUES ($1, LOWER($2), $3, $4, 'super_admin', TRUE, NOW())
       ON CONFLICT DO NOTHING
       RETURNING id;
     `,

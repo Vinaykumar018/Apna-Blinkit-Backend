@@ -1,32 +1,42 @@
 const ApiError = require("../utils/ApiError");
-const { verifyToken } = require("../utils/jwt");
+const { verifyAccessToken } = require("../utils/jwt");
 const authRepository = require("../modules/auth/auth.repository");
 
+const UNAUTHORIZED = () => new ApiError(401, "Invalid or expired token", [], "UNAUTHORIZED");
+
 /**
- * Verify the Bearer JWT, then load the user from the database so that a
- * deactivated account or a changed role takes effect immediately, instead of
- * only when the token expires. Attaches { id, role, email, phone } to req.user.
+ * Verify the Bearer access token, then load the user through their session, so
+ * that signing out, a password change or a deactivated account takes effect
+ * at once instead of when the token expires. The role always comes from the
+ * database. Sets req.user = { id, role, email, phone, sessionId, app }.
  */
 async function authenticate(req, res, next) {
   const authHeader = req.headers.authorization || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   if (!token) {
-    return next(new ApiError(401, "Authorization token is required"));
+    return next(new ApiError(401, "Authorization token is required", [], "UNAUTHORIZED"));
   }
 
   let payload;
   try {
-    payload = verifyToken(token);
+    payload = verifyAccessToken(token);
   } catch (err) {
-    return next(new ApiError(401, "Invalid or expired token"));
+    return next(UNAUTHORIZED());
   }
 
-  const user = await authRepository.findUserById(payload.id);
+  const user = await authRepository.findSessionUser(payload.sid, payload.sub);
   if (!user || !user.is_active) {
-    return next(new ApiError(401, "Invalid or expired token"));
+    return next(UNAUTHORIZED());
   }
 
-  req.user = { id: user.id, role: user.role, email: user.email, phone: user.phone };
+  req.user = {
+    id: user.id,
+    role: user.role,
+    email: user.email,
+    phone: user.phone,
+    sessionId: user.session_id,
+    app: user.session_app,
+  };
   return next();
 }
 
@@ -36,7 +46,7 @@ async function authenticate(req, res, next) {
 function authorizeRoles(...allowedRoles) {
   return (req, res, next) => {
     if (!req.user || !allowedRoles.includes(req.user.role)) {
-      return next(new ApiError(403, "Access denied: insufficient permissions"));
+      return next(new ApiError(403, "Access denied: insufficient permissions", [], "FORBIDDEN"));
     }
     return next();
   };

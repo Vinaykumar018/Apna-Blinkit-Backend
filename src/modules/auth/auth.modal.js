@@ -1,16 +1,13 @@
 const AUTH_ROLES = ["customer", "vendor", "delivery_partner", "super_admin"];
-const PUBLIC_REGISTER_ROLES = ["customer", "vendor", "delivery_partner"];
-// Accounts with these roles are created inactive and need Super Admin approval.
-const APPROVAL_REQUIRED_ROLES = ["vendor", "delivery_partner"];
 
-const AuthSchemaFields = {
-  id: "number",
-  name: "string",
-  email: "string | null",
-  phone: "string",
-  role: AUTH_ROLES,
-  isActive: "boolean",
+// Which role each app signs in. The admin panel signs in through /admin/login.
+const APP_ROLES = {
+  customer: "customer",
+  vendor: "vendor",
+  rider: "delivery_partner",
+  admin: "super_admin",
 };
+const PUBLIC_APPS = ["customer", "vendor", "rider"];
 
 function sanitizeUser(user) {
   if (!user) return null;
@@ -21,14 +18,10 @@ function sanitizeUser(user) {
     phone: user.phone,
     role: user.role,
     isActive: user.is_active,
+    phoneVerified: Boolean(user.phone_verified_at),
+    lastLoginAt: user.last_login_at || null,
     createdAt: user.created_at,
   };
 }
 
-module.exports = {
-  AUTH_ROLES,
-  PUBLIC_REGISTER_ROLES,
-  APPROVAL_REQUIRED_ROLES,
-  AuthSchemaFields,
-  sanitizeUser,
-};
+module.exports = { AUTH_ROLES, APP_ROLES, PUBLIC_APPS, sanitizeUser };
