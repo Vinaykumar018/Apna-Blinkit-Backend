@@ -122,7 +122,7 @@ $env:RUN_DB_TESTS = "1"; npm run test:db   # full flow on the .env database, rol
 | ⬜ | Vendor quick price/availability update | Vegetable prices change daily; the vendor app needs a fast list to edit price and mark items available. `PATCH /vendor/listings/:id` already supports it. |
 | ✅ | 4 Vendor operations: order queue, accept/reject, ready | `/vendor/orders` lists and fetches only active vendors' own store orders. Vendors accept (`confirmed`), start preparing, mark ready for pickup and reject pending orders with a reason. Every transition is audited; rejection releases held stock without affecting other shops in the checkout. Response-window automation remains pending until the business policy is chosen. |
 | ⬜ | 5 Payments | Provider pending (⛔ D-019). |
-| ⬜ | 6 Delivery: dispatch, assignments, proof | Placeholder `delivery` module to replace. One delivery task per checkout: one rider, a pickup stop per shop, then the customer (D-030). |
+| 🟡 | 6 Delivery: dispatch, assignments, proof | Migration `008_delivery_tasks.sql` establishes one task per checkout, an ordered pickup stop per shop and append-only assignment history. Runtime dispatch and rider actions are next; completion proof remains blocked pending an operational/privacy decision. |
 | ⬜ | 7 Admin finance: COD, ledgers, settlements, support, reports | Commission, payout, COD rules pending (⛔ D-012, D-015, D-017). |
 | ⬜ | 8 Pilot readiness | Security review, backups, load test. |
 
