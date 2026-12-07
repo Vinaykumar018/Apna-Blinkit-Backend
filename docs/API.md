@@ -30,6 +30,9 @@ hold more shops than one checkout allows), `PRICE_CHANGED` (409, the total is no
   `meta: { page, pageSize, total, totalPages }`.
 - Phones are accepted as `9876543210`, `09876543210` or `+91 98765 43210`, and returned as `+919876543210`.
 - Ids are UUIDs. A malformed id in the path is a 404.
+- `X-Request-ID` is returned on every response. A safe client-provided value is preserved;
+  otherwise the server creates one. Request logs and server errors use the same ID without
+  logging request bodies or query strings.
 
 ## Authentication
 

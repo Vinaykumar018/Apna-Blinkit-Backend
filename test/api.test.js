@@ -129,6 +129,20 @@ test("success responses use the documented envelope", async () => {
   assert.deepEqual(body.meta, {});
 });
 
+test("requests get a safe request id and preserve a valid incoming id", async () => {
+  const generated = await fetch(`${base}/health`);
+  const generatedId = generated.headers.get("x-request-id");
+  assert.ok(generatedId);
+  assert.match(generatedId, /^[0-9a-f-]{36}$/);
+
+  const supplied = await fetch(`${base}/health`, { headers: { "X-Request-ID": "admin-debug_123" } });
+  assert.equal(supplied.headers.get("x-request-id"), "admin-debug_123");
+
+  const invalid = await fetch(`${base}/health`, { headers: { "X-Request-ID": "bad id" } });
+  assert.notEqual(invalid.headers.get("x-request-id"), "bad id");
+  assert.match(invalid.headers.get("x-request-id"), /^[0-9a-f-]{36}$/);
+});
+
 test("unknown routes return a 404 envelope", async () => {
   const { status, body } = await call("GET", "/api/v1/nope");
   assert.equal(status, 404);

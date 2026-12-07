@@ -5,9 +5,11 @@ const modulesRouter = require("./modules");
 const { notFoundHandler, errorHandler } = require("./middlewares/error.middleware");
 const { sendSuccess } = require("./utils/apiResponse");
 const { query } = require("./config/db");
+const requestContext = require("./middlewares/request.middleware");
 
 const app = express();
 
+app.use(requestContext);
 app.use(cors({ origin: env.corsOrigin }));
 app.disable("x-powered-by");
 app.use(express.json({ limit: "100kb" }));
