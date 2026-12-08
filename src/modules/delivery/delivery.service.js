@@ -136,7 +136,10 @@ async function deliver(taskId, riderId, otp) {
     }
     if (before.otpLocked) return { locked: true };
     // A wrong code returns instead of throwing, so the attempt count is committed.
-    if (!otpService.matches(before, otp)) return { locked: await repo.recordOtpFailure(taskId, env.delivery, db), wrong: true };
+    const material = await repo.findOtpMaterial(taskId, db);
+    if (!otpService.matches(before.checkoutId, { ...material, otpMode: before.otpMode }, otp)) {
+      return { locked: await repo.recordOtpFailure(taskId, env.delivery, db), wrong: true };
+    }
 
     for (const hold of await repo.lockHeldReservations(taskId, db)) {
       await recordMovement(db, {
@@ -152,7 +155,7 @@ async function deliver(taskId, riderId, otp) {
       });
       await orderRepository.closeReservation(hold.id, "consumed", db);
     }
-    await repo.markDelivered(taskId, riderId, otpService.proofMethod(), db);
+    await repo.markDelivered(taskId, riderId, otpService.proofMethod(before.otpMode), db);
 
     const after = await repo.findTask(taskId, db);
     await auditRepository.record(db, {

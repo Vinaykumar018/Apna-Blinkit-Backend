@@ -20,7 +20,9 @@ async function checkoutDetail(checkoutId) {
     status: task.status,
     riderName: task.riderName,
     deliveredAt: task.completedAt,
-    otp: OTP_HIDDEN_STATUSES.includes(task.status) ? null : deliveryOtp.codeFor(task),
+    otp: OTP_HIDDEN_STATUSES.includes(task.status)
+      ? null
+      : deliveryOtp.codeFor(checkoutId, await deliveryRepository.findOtpMaterial(task.id)),
   };
   return { ...checkout, orders: withItems, delivery: delivery || null };
 }

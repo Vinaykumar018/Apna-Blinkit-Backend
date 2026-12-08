@@ -6171,7 +6171,7 @@
           "Rider"
         ],
         "summary": "POST /api/v1/delivery/tasks/:id/deliver",
-        "description": "`{otp}` (4–6 characters) — the code the customer reads out at the door. Only for `out_for_delivery`. A wrong code is 400 `INVALID_OTP`; after `DELIVERY_OTP_MAX_ATTEMPTS` (default 5) wrong codes the task is locked for `DELIVERY_OTP_LOCK_MINUTES` (default 15): 429 `TOO_MANY_ATTEMPTS`. On success every store order becomes `delivered`, held stock becomes a `sale_deduction`, and the task records `proofMethod`.\n\nRoles: delivery_partner.",
+        "description": "`{otp}` — the six-digit checkout code the customer reads out at the door. Only for `out_for_delivery`. A wrong code is 400 `INVALID_OTP`; after `DELIVERY_OTP_MAX_ATTEMPTS` (default 5) wrong codes the task is locked for `DELIVERY_OTP_LOCK_MINUTES` (default 15): 429 `TOO_MANY_ATTEMPTS`. On success every store order becomes `delivered`, held stock becomes a `sale_deduction`, and the task records `proofMethod`.\n\nRoles: delivery_partner.",
         "x-roles": [
           "delivery_partner"
         ],

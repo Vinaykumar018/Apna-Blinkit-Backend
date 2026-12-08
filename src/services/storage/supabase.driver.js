@@ -6,9 +6,17 @@ function encodeKey(key) {
   return key.split("/").map(encodeURIComponent).join("/");
 }
 
-module.exports = function supabaseDriver({ url, serviceKey, bucket }) {
+function apiKeyHeaders(apiKey) {
+  const headers = { apikey: apiKey };
+  // New opaque keys are API keys, not JWTs: do not put them in a Bearer header.
+  // Legacy service_role keys are JWTs and continue to work in both headers.
+  if (!apiKey.startsWith("sb_secret_")) headers.Authorization = `Bearer ${apiKey}`;
+  return headers;
+}
+
+module.exports = function supabaseDriver({ url, apiKey, bucket }) {
   const base = `${url.replace(/\/+$/, "")}/storage/v1/object`;
-  const auth = { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey };
+  const auth = apiKeyHeaders(apiKey);
 
   async function call(method, key, options = {}) {
     const response = await fetch(`${base}/${encodeURIComponent(bucket)}/${encodeKey(key)}`, {
@@ -34,3 +42,5 @@ module.exports = function supabaseDriver({ url, serviceKey, bucket }) {
     publicUrl: (key) => `${base}/public/${encodeURIComponent(bucket)}/${encodeKey(key)}`,
   };
 };
+
+module.exports.apiKeyHeaders = apiKeyHeaders;

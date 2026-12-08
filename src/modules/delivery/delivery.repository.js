@@ -5,7 +5,7 @@ const ApiError = require("../../utils/ApiError");
 const defaultDb = { query };
 
 const TASK_SELECT = `
-  SELECT dt.id, dt.checkout_id, ck.checkout_number, dt.status,
+  SELECT dt.id, dt.checkout_id, ck.checkout_number, dt.status, dt.otp_mode,
          dt.rider_id, ru.name AS rider_name, ru.phone AS rider_phone,
          dt.assigned_by, au.name AS assigned_by_name, dt.assigned_at, dt.accepted_at,
          dt.pickup_completed_at, dt.completed_at, dt.failure_reason, dt.created_at, dt.updated_at,
@@ -34,10 +34,11 @@ const TASK_SELECT = `
   LEFT JOIN users au ON au.id = dt.assigned_by
 `;
 
-async function createForCheckout(checkoutId, db) {
+async function createForCheckout(checkoutId, otpMaterial, db) {
   const task = await db.query(
-    `INSERT INTO delivery_tasks (checkout_id) VALUES ($1) RETURNING id;`,
-    [checkoutId]
+    `INSERT INTO delivery_tasks (checkout_id, otp_mode, otp_code_nonce, otp_code_hash)
+     VALUES ($1, $2, $3, $4) RETURNING id;`,
+    [checkoutId, otpMaterial.mode, otpMaterial.nonce, otpMaterial.hash]
   );
   const taskId = task.rows[0].id;
   await db.query(
@@ -331,6 +332,15 @@ async function findByCheckout(checkoutId, db = defaultDb) {
   return toCamel(result.rows[0]);
 }
 
+/** Keep delivery-code material out of admin/rider task projections. */
+async function findOtpMaterial(taskId, db = defaultDb) {
+  const result = await db.query(
+    "SELECT otp_mode, otp_code_nonce, otp_code_hash FROM delivery_tasks WHERE id = $1;",
+    [taskId]
+  );
+  return toCamel(result.rows[0]);
+}
+
 module.exports = {
   createForCheckout,
   findTask,
@@ -348,4 +358,5 @@ module.exports = {
   lockHeldReservations,
   markDelivered,
   findByCheckout,
+  findOtpMaterial,
 };

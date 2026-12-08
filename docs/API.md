@@ -199,13 +199,14 @@ Admin dispatch is available only after every shop has marked its order `ready_fo
 | POST | `/delivery/tasks/:id/accept` | Accepts an assigned task. |
 | POST | `/delivery/tasks/:id/reject` | `{reason}` rejects an assigned task, returns it to the unassigned queue and preserves assignment history. |
 | POST | `/delivery/tasks/:id/stops/:stopId/pickup` | Confirms one shop pickup. After the final stop, every store order moves to `out_for_delivery` in one transaction. Duplicate stop confirmation is 409. |
-| POST | `/delivery/tasks/:id/deliver` | `{otp}` (4–6 characters) — the code the customer reads out at the door. Only for `out_for_delivery`. A wrong code is 400 `INVALID_OTP`; after `DELIVERY_OTP_MAX_ATTEMPTS` (default 5) wrong codes the task is locked for `DELIVERY_OTP_LOCK_MINUTES` (default 15): 429 `TOO_MANY_ATTEMPTS`. On success every store order becomes `delivered`, held stock becomes a `sale_deduction`, and the task records `proofMethod`. |
+| POST | `/delivery/tasks/:id/deliver` | `{otp}` — the six-digit checkout code the customer reads out at the door. Only for `out_for_delivery`. A wrong code is 400 `INVALID_OTP`; after `DELIVERY_OTP_MAX_ATTEMPTS` (default 5) wrong codes the task is locked for `DELIVERY_OTP_LOCK_MINUTES` (default 15): 429 `TOO_MANY_ATTEMPTS`. On success every store order becomes `delivered`, held stock becomes a `sale_deduction`, and the task records `proofMethod`. |
 
-**Delivery code (pilot).** `DELIVERY_OTP_MODE=static` (default) uses one code for every delivery,
-`DELIVERY_STATIC_OTP` (default `1234`). It is a placeholder, so the server refuses to start with it in
-production. The customer sees it as `delivery.otp` on `GET /customer/orders/:id` until the delivery
-ends; riders never receive it. `DELIVERY_OTP_MODE=disabled` switches delivery completion off.
-Replacing it with a per-checkout code only changes `src/modules/delivery/otp.service.js`.
+**Delivery code.** `DELIVERY_OTP_MODE=per_order` (default) creates a distinct six-digit code for each
+checkout. The customer sees it as `delivery.otp` on their own `GET /customer/orders/:id` until delivery
+ends; rider and admin task responses never include it. Only a keyed digest and random nonce are stored.
+`JWT_SECRET` derives the code key unless a stable `DELIVERY_OTP_SECRET` is configured; keep it stable
+while deliveries are active. `static` remains for local compatibility with existing development tasks
+and is refused in production. `disabled` switches delivery completion off. SMS remains pending D-020.
 
 Failed-delivery outcomes (customer unreachable, refused, wrong address) are not built yet; an
 admin can still cancel a store order that has not left with the rider.
@@ -314,6 +315,6 @@ Server settings (`.env`, see `.env.example`):
 |---|---|
 | `STORAGE_DRIVER` | `disabled` or `supabase`. |
 | `SUPABASE_URL` | The project URL, `https://<ref>.supabase.co`. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Secret key used only by the server to upload and delete. Never put it in an app or the panel. |
+| `SUPABASE_SECRET_KEY` | Preferred Supabase secret API key, used only by the server to upload and delete. Legacy `SUPABASE_SERVICE_ROLE_KEY` is also accepted. Never put either key in an app or the panel. |
 | `SUPABASE_STORAGE_BUCKET` | A **public** bucket, so apps can load pictures by URL. |
 | `IMAGE_MAX_BYTES`, `IMAGE_MAX_PER_PRODUCT` | Optional upload limits (defaults 5 MB and 8). |

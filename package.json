@@ -9,6 +9,8 @@
     "migrate": "node src/database/migrate.js",
     "migrate:status": "node src/database/migrate.js status",
     "seed": "node src/seeders/index.js",
+    "seed:demo": "node src/seeders/demo.js",
+    "storage:verify": "node scripts/verify-storage.js",
     "test": "node --test",
     "test:db": "node --test --test-concurrency=1 \"test/*.db.test.js\"",
     "openapi": "node scripts/generate-openapi.js"
