@@ -18,6 +18,7 @@ const serviceAreaRepository = require("../src/modules/serviceArea/serviceArea.re
 const auditRepository = require("../src/modules/audit/audit.repository");
 const categoryRepository = require("../src/modules/category/category.repository");
 const deliveryRepository = require("../src/modules/delivery/delivery.repository");
+const database = require("../src/config/db");
 const cartService = require("../src/modules/cart/cart.service");
 const env = require("../src/config/env");
 const { signAccessToken } = require("../src/utils/jwt");
@@ -80,6 +81,10 @@ vendorRepository.findVendorByUserId = async () => null;
 serviceAreaRepository.findAreaById = async (id) => ({ id, name: "Test Town" });
 riderRepository.createProfile = async () => {};
 riderRepository.findById = async (id) => ({ id, status: "pending", isOnline: lastOnline });
+deliveryRepository.listTasks = async ({ riderId }) => ({
+  items: [{ id: "delivery-1", riderId, status: "assigned" }],
+  total: riderId ? 1 : 0,
+});
 let lastOnline = false;
 let lastOnlineUser = null;
 riderRepository.setOnline = async (userId, isOnline) => {
@@ -127,6 +132,20 @@ test("success responses use the documented envelope", async () => {
   assert.equal(body.success, true);
   assert.equal(body.error, null);
   assert.deepEqual(body.meta, {});
+});
+
+test("requests get a safe request id and preserve a valid incoming id", async () => {
+  const generated = await fetch(`${base}/health`);
+  const generatedId = generated.headers.get("x-request-id");
+  assert.ok(generatedId);
+  assert.match(generatedId, /^[0-9a-f-]{36}$/);
+
+  const supplied = await fetch(`${base}/health`, { headers: { "X-Request-ID": "admin-debug_123" } });
+  assert.equal(supplied.headers.get("x-request-id"), "admin-debug_123");
+
+  const invalid = await fetch(`${base}/health`, { headers: { "X-Request-ID": "bad id" } });
+  assert.notEqual(invalid.headers.get("x-request-id"), "bad id");
+  assert.match(invalid.headers.get("x-request-id"), /^[0-9a-f-]{36}$/);
 });
 
 test("unknown routes return a 404 envelope", async () => {
@@ -179,6 +198,7 @@ test("protected routes reject requests without a token", async () => {
     ["GET", "/api/v1/customer/cart"],
     ["POST", "/api/v1/customer/checkout"],
     ["GET", "/api/v1/customer/orders"],
+    ["GET", "/api/v1/vendor/orders"],
     ["GET", "/api/v1/admin/orders"],
     ["GET", "/api/v1/delivery/assigned"],
     ["GET", "/api/v1/admin/dashboard"],
@@ -226,6 +246,10 @@ test("only the Super Admin can change the catalogue, vendors and order status", 
     ["POST", "/api/v1/admin/stores", {}],
     ["POST", "/api/v1/admin/service-areas", { name: "X", state: "Y" }],
     ["POST", "/api/v1/admin/orders/00000000-0000-4000-8000-000000000000/cancel", { reason: "Testing" }],
+    ["GET", "/api/v1/admin/delivery-tasks", undefined],
+    ["POST", "/api/v1/admin/delivery-tasks/00000000-0000-4000-8000-000000000000/assign", {
+      riderId: "00000000-0000-4000-8000-000000000001",
+    }],
   ]) {
     const { status } = await call(method, path, { token: customer, body });
     assert.equal(status, 403, `customer must not ${method} ${path}`);
@@ -243,13 +267,14 @@ test("customers cannot use rider endpoints and riders cannot use the cart", asyn
   assert.equal((await call("GET", "/api/v1/delivery/assigned", { token: customer })).status, 403);
   assert.equal((await call("GET", "/api/v1/customer/cart", { token: rider })).status, 403);
   assert.equal((await call("GET", "/api/v1/customer/orders", { token: admin })).status, 403);
+  assert.equal((await call("GET", "/api/v1/vendor/orders", { token: customer })).status, 403);
 });
 
 // ---------------------------------------------------------------- ownership
 
 test("a rider only sees and updates their own deliveries", async () => {
-  const assigned = await call("GET", "/api/v1/delivery/assigned?partnerId=1", { token: rider });
-  assert.equal(assigned.body.data.partnerId, 3);
+  const assigned = await call("GET", "/api/v1/delivery/assigned", { token: rider });
+  assert.equal(assigned.body.data[0].riderId, 3);
 
   const availability = await call("PATCH", "/api/v1/delivery/availability", {
     token: rider,
@@ -258,6 +283,27 @@ test("a rider only sees and updates their own deliveries", async () => {
   assert.equal(availability.status, 200);
   assert.equal(lastOnlineUser, 3);
   assert.equal(availability.body.data.isOnline, true);
+});
+
+test("delivery pickup rejects rider requests before an assigned task exists", async () => {
+  const taskId = "00000000-0000-4000-8000-000000000001";
+  const stopId = "00000000-0000-4000-8000-000000000002";
+  const original = deliveryRepository.findTask;
+  deliveryRepository.findTask = async () => null;
+  try {
+    const result = await call("POST", `/api/v1/delivery/tasks/${taskId}/stops/${stopId}/pickup`, {
+      token: rider,
+    });
+    assert.equal(result.status, 404);
+  } finally {
+    deliveryRepository.findTask = original;
+  }
+});
+
+test("completing a delivery needs a delivery code from the assigned rider only", async () => {
+  const path = "/api/v1/delivery/tasks/00000000-0000-4000-8000-000000000001/deliver";
+  assert.equal((await call("POST", path, { token: rider, body: {} })).status, 400, "code required");
+  assert.equal((await call("POST", path, { token: customer, body: { otp: "1234" } })).status, 403);
 });
 
 // ---------------------------------------------------------------- login and registration
@@ -462,21 +508,24 @@ test("a migration checked out with Windows line endings is not seen as edited", 
 // ---------------------------------------------------------------- configuration
 
 test("production refuses weak or missing settings", () => {
-  const saved = { ...env, adminSeed: { ...env.adminSeed } };
+  const saved = { ...env, adminSeed: { ...env.adminSeed }, delivery: { ...env.delivery } };
   try {
     env.nodeEnv = "production";
     env.jwtSecret = "change-this-secret";
     env.corsOrigin = "*";
     env.adminSeed.password = "change-this-password";
+    env.delivery.otpMode = "static";
     const problems = env.getEnvProblems({ forSeeder: true }).join("\n");
     assert.match(problems, /JWT_SECRET/);
     assert.match(problems, /CORS_ORIGIN/);
     assert.match(problems, /ADMIN_PASSWORD/);
+    assert.match(problems, /DELIVERY_OTP_MODE=static/);
     assert.doesNotMatch(problems, /change-this/);
 
     env.jwtSecret = "x".repeat(40);
     env.corsOrigin = "https://admin.example.com";
     env.adminSeed.password = "a-long-strong-password";
+    env.delivery.otpMode = "disabled";
     assert.deepEqual(env.getEnvProblems({ forSeeder: true }), []);
   } finally {
     Object.assign(env, saved);
@@ -491,6 +540,17 @@ test("a missing JWT_SECRET is reported even in development", () => {
   } finally {
     env.jwtSecret = saved;
   }
+});
+
+test("remote database connections verify TLS certificates", () => {
+  assert.equal(database.sslConfig("postgresql://user:pass@localhost:5432/app"), false);
+  assert.deepEqual(
+    database.sslConfig("postgresql://user:pass@db.example.com:5432/app"),
+    { rejectUnauthorized: true }
+  );
+  const supabase = database.sslConfig("postgresql://user:pass@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres");
+  assert.equal(supabase.rejectUnauthorized, true);
+  assert.match(supabase.ca, /BEGIN CERTIFICATE/);
 });
 
 test("online payments cannot be configured or offered before integration", () => {

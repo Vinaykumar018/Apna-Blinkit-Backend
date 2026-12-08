@@ -1,4 +1,6 @@
 const { Pool } = require("pg");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
 const env = require("./env");
 
 let pool = null;
@@ -6,19 +8,35 @@ let pool = null;
 // Connections kept open even when the server is quiet.
 const WARM_CONNECTIONS = 2;
 
+const BACKEND_ROOT = path.resolve(__dirname, "../..");
+// Supabase signs database certificates with its own root CA, which Node does not trust by default.
+const SUPABASE_CA_FILE = path.join(BACKEND_ROOT, "certs", "supabase-prod-ca-2021.crt");
+
+function caFileFor(hostname, caFile) {
+  if (caFile) return path.resolve(BACKEND_ROOT, caFile);
+  if (/\.supabase\.(com|co)$/.test(hostname)) return SUPABASE_CA_FILE;
+  return null;
+}
+
+function sslConfig(databaseUrl = env.databaseUrl, caFile = env.databaseSslCaFile) {
+  const hostname = new URL(databaseUrl).hostname;
+  if (hostname === "localhost" || hostname === "127.0.0.1") return false;
+  const file = caFileFor(hostname, caFile);
+  return {
+    rejectUnauthorized: true,
+    ...(file ? { ca: readFileSync(file, "utf8") } : {}),
+  };
+}
+
 function getPool() {
   if (!env.databaseUrl) {
     throw new Error("DATABASE_URL is not configured in environment variables");
   }
 
   if (!pool) {
-    const isLocal =
-      env.databaseUrl.includes("localhost") ||
-      env.databaseUrl.includes("127.0.0.1");
-
     pool = new Pool({
       connectionString: env.databaseUrl,
-      ssl: isLocal ? false : { rejectUnauthorized: false },
+      ssl: sslConfig(),
       // Opening a connection to a hosted database takes 0.5–3 s (TLS), far
       // longer than a query. Keep a few connections open between requests
       // instead of closing them after 10 s idle (the pg default), and send
@@ -82,4 +100,4 @@ async function connectDB() {
   };
 }
 
-module.exports = { getPool, query, withTransaction, connectDB, setPoolForTests };
+module.exports = { getPool, query, withTransaction, connectDB, setPoolForTests, sslConfig };

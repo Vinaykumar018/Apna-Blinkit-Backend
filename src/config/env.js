@@ -16,6 +16,7 @@ const env = {
   nodeEnv: process.env.NODE_ENV || "development",
   corsOrigin: process.env.CORS_ORIGIN || "*",
   databaseUrl: process.env.DATABASE_URL || "",
+  databaseSslCaFile: process.env.DATABASE_SSL_CA_FILE || "",
   // No fallback: a missing secret must stop the server, not silently use a known value.
   jwtSecret: process.env.JWT_SECRET || "",
   // Short-lived access token; the app renews it with the refresh token.
@@ -34,7 +35,8 @@ const env = {
     driver: process.env.STORAGE_DRIVER || "disabled",
     supabase: {
       url: process.env.SUPABASE_URL || "",
-      serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || "",
+      // Prefer current opaque secret keys; keep the legacy JWT key for migration compatibility.
+      apiKey: process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "",
       bucket: process.env.SUPABASE_STORAGE_BUCKET || "",
     },
   },
@@ -60,6 +62,15 @@ const env = {
     // Technical limit on one cart line, not a business rule.
     maxQuantityPerItem: Number(process.env.MAX_QUANTITY_PER_ITEM) || 50,
   },
+  // Delivery completion proof. Per-checkout codes are derived and verified with this stable secret.
+  delivery: {
+    // per_order | static (local compatibility only) | disabled
+    otpMode: process.env.DELIVERY_OTP_MODE || "per_order",
+    otpSecret: process.env.DELIVERY_OTP_SECRET || process.env.JWT_SECRET || "",
+    staticOtp: process.env.DELIVERY_STATIC_OTP || "1234",
+    otpMaxAttempts: Number(process.env.DELIVERY_OTP_MAX_ATTEMPTS) || 5,
+    otpLockMinutes: Number(process.env.DELIVERY_OTP_LOCK_MINUTES) || 15,
+  },
   adminSeed: {
     name: process.env.ADMIN_NAME || "Super Admin",
     email: process.env.ADMIN_EMAIL || "admin@apnablinkit.com",
@@ -78,6 +89,12 @@ function getEnvProblems({ forSeeder = false } = {}) {
   const isProduction = env.nodeEnv === "production";
 
   if (!env.databaseUrl) problems.push("DATABASE_URL is required.");
+  if (
+    env.databaseSslCaFile &&
+    !require("node:fs").existsSync(require("node:path").resolve(__dirname, "../..", env.databaseSslCaFile))
+  ) {
+    problems.push("DATABASE_SSL_CA_FILE must point to a readable CA certificate file.");
+  }
   if (!env.jwtSecret) problems.push("JWT_SECRET is required.");
   if (!["disabled", "console"].includes(env.otp.provider)) {
     problems.push("OTP_PROVIDER must be 'disabled' or 'console' until an SMS provider is integrated.");
@@ -87,9 +104,9 @@ function getEnvProblems({ forSeeder = false } = {}) {
     problems.push("STORAGE_DRIVER must be 'disabled', 'supabase' or 'memory'.");
   }
   if (env.storage.driver === "supabase") {
-    const { url, serviceKey, bucket } = env.storage.supabase;
+    const { url, apiKey, bucket } = env.storage.supabase;
     if (!/^https:\/\/\S+$/.test(url)) problems.push("SUPABASE_URL must be the project's https URL when STORAGE_DRIVER=supabase.");
-    if (!serviceKey) problems.push("SUPABASE_SERVICE_ROLE_KEY is required when STORAGE_DRIVER=supabase.");
+    if (!apiKey) problems.push("SUPABASE_SECRET_KEY (or legacy SUPABASE_SERVICE_ROLE_KEY) is required when STORAGE_DRIVER=supabase.");
     if (!bucket) problems.push("SUPABASE_STORAGE_BUCKET is required when STORAGE_DRIVER=supabase.");
   }
 
@@ -106,6 +123,16 @@ function getEnvProblems({ forSeeder = false } = {}) {
     problems.push("MAX_SHOPS_PER_CHECKOUT must be a whole number of at least 1.");
   }
 
+  if (!["per_order", "static", "disabled"].includes(env.delivery.otpMode)) {
+    problems.push("DELIVERY_OTP_MODE must be 'per_order', 'static' or 'disabled'.");
+  }
+  if (env.delivery.otpMode === "per_order" && !env.delivery.otpSecret) {
+    problems.push("JWT_SECRET or DELIVERY_OTP_SECRET is required for per-order delivery codes.");
+  }
+  if (env.delivery.otpMode === "static" && !/^\d{4,6}$/.test(env.delivery.staticOtp)) {
+    problems.push("DELIVERY_STATIC_OTP must be 4 to 6 digits.");
+  }
+
   if (isProduction) {
     if (env.storage.driver === "memory") {
       problems.push("STORAGE_DRIVER=memory keeps files in memory and must not be used in production.");
@@ -115,6 +142,14 @@ function getEnvProblems({ forSeeder = false } = {}) {
     }
     if (env.otp.provider === "console") {
       problems.push("OTP_PROVIDER=console prints codes in the log and must not be used in production.");
+    }
+    if (env.delivery.otpMode === "static") {
+      problems.push(
+        "DELIVERY_OTP_MODE=static gives every delivery the same code and must not be used in production."
+      );
+    }
+    if (env.delivery.otpMode === "per_order" && env.delivery.otpSecret.length < 32) {
+      problems.push("DELIVERY_OTP_SECRET or JWT_SECRET must be at least 32 characters in production.");
     }
     if (env.corsOrigin === "*") {
       problems.push("CORS_ORIGIN must list the allowed origins in production, not '*'.");

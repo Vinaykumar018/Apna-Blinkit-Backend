@@ -34,7 +34,7 @@ before(async () => {
     const sessionId = await one(
       `INSERT INTO auth_sessions (user_id, refresh_token_hash, app, expires_at)
        VALUES ($1, $2, $3, NOW() + INTERVAL '1 day') RETURNING id`,
-      [userId, `checkout-${key}-${suffix}`, role === "super_admin" ? "admin" : "customer"]
+      [userId, `checkout-${key}-${suffix}`, role === "super_admin" ? "admin" : role === "vendor" ? "vendor" : "customer"]
     );
     tokens[key] = signAccessToken({ userId, sessionId, role });
     return userId;
@@ -43,6 +43,7 @@ before(async () => {
   ids.asha = await signedIn("asha", "customer");
   ids.bina = await signedIn("bina", "customer");
   const vendorUser = await signedIn("vendor", "vendor");
+  const otherVendorUser = await signedIn("other-vendor", "vendor");
 
   const areaId = await one(
     `INSERT INTO service_areas (name, slug, state, is_active) VALUES ($1, $2, 'Uttar Pradesh', TRUE) RETURNING id`,
@@ -61,6 +62,11 @@ before(async () => {
     `INSERT INTO vendors (user_id, business_name, owner_name, phone, status)
      VALUES ($1, $2, 'Owner', '+919000000003', 'active') RETURNING id`,
     [vendorUser, `Checkout Vendor ${suffix}`]
+  );
+  await one(
+    `INSERT INTO vendors (user_id, business_name, owner_name, phone, status)
+     VALUES ($1, $2, 'Other Owner', '+919000000004', 'active') RETURNING id`,
+    [otherVendorUser, `Other Vendor ${suffix}`]
   );
   const store = async (name, { accepting = true, zones = [ids.ward1] } = {}) => {
     const id = await one(
@@ -142,6 +148,8 @@ const as = (who) => (method, path, body) => server.api(method, path, body, token
 const admin = as("admin");
 const asha = as("asha");
 const bina = as("bina");
+const vendor = as("vendor");
+const otherVendor = as("other-vendor");
 const setItem = (who, listingId, quantity) => who("PUT", `/customer/cart/items/${listingId}`, { quantity });
 const listing = async (id) => (await admin("GET", `/admin/listings/${id}`)).body.data;
 
@@ -293,25 +301,74 @@ test("cart, checkout and orders", async (t) => {
     assert.equal(detail.body.data.items[0].unitPricePaise, 3000);
   });
 
-  await t.test("cancelling a shop's order gives its held stock back and leaves the other shop's order", async () => {
+  await t.test("vendors see only their stores and process or reject each store order", async () => {
+    const guptaOrder = placed.orders.find((o) => o.storeId === ids.gupta);
     const rameshOrder = placed.orders.find((o) => o.storeId === ids.ramesh);
-    assert.equal((await admin("POST", `/admin/orders/${rameshOrder.id}/cancel`, {})).status, 400, "reason required");
 
-    const cancel = await admin("POST", `/admin/orders/${rameshOrder.id}/cancel`, { reason: "Customer called to cancel" });
+    const mine = await vendor("GET", "/vendor/orders");
+    assert.equal(mine.status, 200, JSON.stringify(mine.body));
+    assert.equal(mine.body.meta.total, 3);
+    assert.ok(mine.body.data.every((order) => [ids.gupta, ids.ramesh].includes(order.storeId)));
+    assert.equal((await otherVendor("GET", `/vendor/orders/${guptaOrder.id}`)).status, 404);
+
+    const detail = await vendor("GET", `/vendor/orders/${guptaOrder.id}`);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.data.items[0].unitPricePaise, 3000);
+    assert.equal(detail.body.data.checkout.recipientName, "Asha");
+
+    assert.equal((await vendor("POST", `/vendor/orders/${guptaOrder.id}/accept`, {})).status, 200);
+    assert.equal((await vendor("POST", `/vendor/orders/${guptaOrder.id}/accept`, {})).status, 409);
+    assert.equal((await vendor("POST", `/vendor/orders/${guptaOrder.id}/prepare`, {})).status, 200);
+    assert.equal((await vendor("POST", `/vendor/orders/${guptaOrder.id}/ready`, {})).status, 200);
+
+    const ready = await vendor("GET", `/vendor/orders/${guptaOrder.id}`);
+    assert.equal(ready.body.data.status, "ready_for_pickup");
+    assert.deepEqual(
+      ready.body.data.history.map((entry) => entry.toStatus),
+      ["pending_confirmation", "confirmed", "preparing", "ready_for_pickup"]
+    );
+
+    assert.equal((await vendor("POST", `/vendor/orders/${rameshOrder.id}/reject`, {})).status, 400);
+    const rejected = await vendor(
+      "POST",
+      `/vendor/orders/${rameshOrder.id}/reject`,
+      { reason: "Item damaged before packing" }
+    );
+    assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+    assert.equal(rejected.body.data.status, "cancelled");
+    assert.equal((await listing(ids.atta)).reserved, 1, "only the other checkout remains held");
+    assert.equal((await vendor("POST", `/vendor/orders/${rameshOrder.id}/reject`, { reason: "Again" })).status, 409);
+  });
+
+  await t.test("admin can still cancel a ready shop order without cancelling the other checkout order", async () => {
+    const guptaOrder = placed.orders.find((o) => o.storeId === ids.gupta);
+    const rameshOrder = placed.orders.find((o) => o.storeId === ids.ramesh);
+    assert.equal((await admin("POST", `/admin/orders/${guptaOrder.id}/cancel`, {})).status, 400, "reason required");
+
+    const cancel = await admin(
+      "POST",
+      `/admin/orders/${guptaOrder.id}/cancel`,
+      { reason: "Customer called to cancel" }
+    );
     assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
     assert.equal(cancel.body.data.status, "cancelled");
-    assert.equal((await listing(ids.atta)).reserved, 1, "2 released, 1 still held for the second order");
+    assert.equal((await listing(ids.atta)).reserved, 1, "unrelated held stock stays reserved");
 
-    assert.equal((await admin("POST", `/admin/orders/${rameshOrder.id}/cancel`, { reason: "Again" })).status, 409);
+    assert.equal((await admin("POST", `/admin/orders/${guptaOrder.id}/cancel`, { reason: "Again" })).status, 409);
+    assert.equal((await admin("GET", `/admin/orders/${rameshOrder.id}`)).body.data.status, "cancelled");
 
-    const guptaOrder = placed.orders.find((o) => o.storeId === ids.gupta);
-    assert.equal((await admin("GET", `/admin/orders/${guptaOrder.id}`)).body.data.status, "pending_confirmation");
-
-    const history = (await admin("GET", `/admin/orders/${rameshOrder.id}`)).body.data.history;
+    const history = (await admin("GET", `/admin/orders/${guptaOrder.id}`)).body.data.history;
     assert.equal(history.at(-1).toStatus, "cancelled");
     assert.equal(history.at(-1).reason, "Customer called to cancel");
 
     const moves = await admin("GET", `/admin/listings/${ids.atta}/stock-movements?type=reservation_release`);
     assert.equal(moves.body.data[0].reservedChange, -2);
+  });
+
+  await t.test("the original cancellation flow stays independently auditable", async () => {
+    const rameshOrder = placed.orders.find((o) => o.storeId === ids.ramesh);
+    const history = (await admin("GET", `/admin/orders/${rameshOrder.id}`)).body.data.history;
+    assert.equal(history.at(-1).toStatus, "cancelled");
+    assert.equal(history.at(-1).reason, "Item damaged before packing");
   });
 });

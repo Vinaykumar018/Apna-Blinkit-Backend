@@ -42,6 +42,7 @@ router.use("/admin/listings", superAdminOnly(listing.adminRouter));
 router.use("/admin/stock-movements", superAdminOnly(inventory.adminRouter));
 router.use("/admin/audit-logs", superAdminOnly(auditRouter));
 router.use("/admin/orders", superAdminOnly(order.adminRouter));
+router.use("/admin/delivery-tasks", superAdminOnly(deliveryRouter.adminRouter));
 router.use("/admin/delivery-partners", superAdminOnly(rider.adminRouter));
 router.use("/admin/users", superAdminOnly(user.adminRouter));
 router.use("/admin/categories", superAdminOnly(category.adminRouter));
@@ -60,6 +61,7 @@ router.use("/vendor/stores/:id/listings", requireRoles("vendor"), listing.vendor
 router.use("/vendor/stores", requireRoles("vendor"), store.vendorRouter);
 router.use("/vendor/listings/:id/stock-movements", requireRoles("vendor"), inventory.vendorListingRouter);
 router.use("/vendor/listings", requireRoles("vendor"), listing.vendorRouter);
+router.use("/vendor/orders", requireRoles("vendor"), order.vendorRouter);
 
 // Public reads for the customer app.
 router.use("/service-areas", serviceArea.publicRouter);

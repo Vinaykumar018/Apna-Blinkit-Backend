@@ -23,13 +23,34 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 `INSUFFICIENT_STOCK` (409, stock would go below zero or below what is held for orders),
 `NOT_AVAILABLE` (409, the item cannot be bought now), `TOO_MANY_SHOPS` (409, the cart would
 hold more shops than one checkout allows), `PRICE_CHANGED` (409, the total is not the one the customer saw),
-`TOO_MANY_REQUESTS` (429), `INTERNAL_ERROR` (500).
+`TOO_MANY_REQUESTS` (429), `TOO_MANY_ATTEMPTS` (429, too many wrong delivery codes),
+`INVALID_OTP` (400), `INTERNAL_ERROR` (500).
 
 - Unknown body fields are rejected (400).
 - Lists take `page` (default 1) and `pageSize` (default 20, max 100), and return
   `meta: { page, pageSize, total, totalPages }`.
 - Phones are accepted as `9876543210`, `09876543210` or `+91 98765 43210`, and returned as `+919876543210`.
 - Ids are UUIDs. A malformed id in the path is a 404.
+- `X-Request-ID` is returned on every response. A safe client-provided value is preserved;
+  otherwise the server creates one. Request logs and server errors use the same ID without
+  logging request bodies or query strings.
+
+**OpenAPI.** [`openapi.json`](openapi.json) is the machine-readable version of this contract
+(OpenAPI 3.1), generated from the server's own routes and validators by `npm run openapi`.
+Import it into Postman or Swagger Editor, or generate a typed client for the apps from it.
+Descriptions below are copied into it, so keep every endpoint in a table here. A test fails
+when the file is out of date or an endpoint has no description.
+
+## Health checks
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/` | Public. API name and environment. |
+| GET | `/health` | Public. The process is up (`uptime`). |
+| GET | `/health/db` | Public. The database answers (`dbTime`). |
+| GET | `/api/v1/auth/health` | Public. Auth module is up; `otpEnabled` says whether SMS codes are switched on. |
+| GET | `/api/v1/admin/health` | Public. Admin module is up. |
+| GET | `/api/v1/delivery/health` | Public. Delivery module is up. |
 
 ## Authentication
 
@@ -94,7 +115,7 @@ Wrong password or unknown account: `INVALID_CREDENTIALS` (401).
 |---|---|---|
 | GET | `/customer/addresses` | Own addresses, default first. Each has `zoneName`, `serviceAreaName`, `deliveryMode`, `isServiceable`. |
 | POST | `/customer/addresses` | `{addressLine, zoneId, label?, recipientName?, phone?, landmark?, latitude?, longitude?, isDefault?}`. Name and phone default to the customer's. The first address is the default. Up to 20. |
-| GET | `/customer/addresses/:id` | |
+| GET | `/customer/addresses/:id` | One own address. Someone else's is 404. |
 | PATCH | `/customer/addresses/:id` | Same fields, all optional. |
 | POST | `/customer/addresses/:id/default` | Make this the default. |
 | DELETE | `/customer/addresses/:id` | Deleting the default makes the newest one the default. |
@@ -117,7 +138,7 @@ payment, one delivery fee, one rider) with **one order per shop**.
 | POST | `/customer/checkout/quote` | `{addressId}` (own, deliverable address). Returns the cart for that address plus `deliveryFeePaise`, `totalPaise`, `minOrderPaise`, `paymentMethods`, `canPlace` and `blockers: [{code, message}]`. |
 | POST | `/customer/checkout` | `{addressId, paymentMethod, expectedTotalPaise, idempotencyKey}`. Places the order. 201 with the checkout, its address copy, totals and `orders` (each with `items`). The same `idempotencyKey` again returns the same checkout with 200, so a double tap or retry never orders twice. |
 | GET | `/customer/orders` | Own checkouts, newest first, each with a short `orders` list. |
-| GET | `/customer/orders/:id` | One own checkout with its orders and items. Someone else's is 404. |
+| GET | `/customer/orders/:id` | One own checkout with its orders and items, plus `delivery: {status, riderName, deliveredAt, otp}` (`otp` is the code to give the rider; `null` once the delivery ends). Someone else's is 404. |
 
 **Line problems** (`items[].problems[].code`): `unavailable`, `not_enough_stock`.
 **Shop problems** (`stores[].problems[].code`): `store_closed`, `not_delivering_here`.
@@ -154,6 +175,41 @@ Payment status starts `pending`; collecting payment comes later (D-017, D-019).
 | GET | `/vendor/listings/:id/stock-movements` | Stock history of an own listing; `?type&page&pageSize`. |
 | POST | `/vendor/listings/:id/stock-movements` | Same as the admin version, for an own store. |
 | PATCH | `/vendor/stores/:id/accepting` | `{isAcceptingOrders}`; only for an active store of an active vendor. |
+| GET | `/vendor/orders` | Own-store orders, newest first; `?status&storeId&search&page&pageSize`. |
+| GET | `/vendor/orders/:id` | One own-store order with items, checkout address/totals and status history. Another vendor's order is 404. |
+| POST | `/vendor/orders/:id/accept` | Moves `pending_confirmation` to `confirmed`; duplicate or out-of-order transitions are 409. |
+| POST | `/vendor/orders/:id/prepare` | Moves `confirmed` to `preparing`. |
+| POST | `/vendor/orders/:id/ready` | Moves `preparing` to `ready_for_pickup`. |
+| POST | `/vendor/orders/:id/reject` | `{reason}` (3–500 characters). Only while `pending_confirmation`; cancels only this store order and releases its held stock. |
+
+Every vendor order transition is written to order history and the audit log. A vendor
+cannot change another store's order, alter the paid totals or mark an order delivered.
+
+## Delivery and dispatch
+
+One delivery task is created for each checkout, with one ordered pickup stop per store order.
+Admin dispatch is available only after every shop has marked its order `ready_for_pickup`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/admin/delivery-tasks` | Dispatch list; `?status&search&page&pageSize`. |
+| GET | `/admin/delivery-tasks/:id` | Checkout address plus every pickup stop. |
+| POST | `/admin/delivery-tasks/:id/assign` | `{riderId, reason?}` assigns or reassigns an active, online rider from the checkout's service area. Reassignment requires a reason. |
+| GET | `/delivery/assigned` | Only tasks assigned to the signed-in rider; `?status&page&pageSize`. |
+| POST | `/delivery/tasks/:id/accept` | Accepts an assigned task. |
+| POST | `/delivery/tasks/:id/reject` | `{reason}` rejects an assigned task, returns it to the unassigned queue and preserves assignment history. |
+| POST | `/delivery/tasks/:id/stops/:stopId/pickup` | Confirms one shop pickup. After the final stop, every store order moves to `out_for_delivery` in one transaction. Duplicate stop confirmation is 409. |
+| POST | `/delivery/tasks/:id/deliver` | `{otp}` — the six-digit checkout code the customer reads out at the door. Only for `out_for_delivery`. A wrong code is 400 `INVALID_OTP`; after `DELIVERY_OTP_MAX_ATTEMPTS` (default 5) wrong codes the task is locked for `DELIVERY_OTP_LOCK_MINUTES` (default 15): 429 `TOO_MANY_ATTEMPTS`. On success every store order becomes `delivered`, held stock becomes a `sale_deduction`, and the task records `proofMethod`. |
+
+**Delivery code.** `DELIVERY_OTP_MODE=per_order` (default) creates a distinct six-digit code for each
+checkout. The customer sees it as `delivery.otp` on their own `GET /customer/orders/:id` until delivery
+ends; rider and admin task responses never include it. Only a keyed digest and random nonce are stored.
+`JWT_SECRET` derives the code key unless a stable `DELIVERY_OTP_SECRET` is configured; keep it stable
+while deliveries are active. `static` remains for local compatibility with existing development tasks
+and is refused in production. `disabled` switches delivery completion off. SMS remains pending D-020.
+
+Failed-delivery outcomes (customer unreachable, refused, wrong address) are not built yet; an
+admin can still cancel a store order that has not left with the rider.
 
 ## Rider app (role `delivery_partner`)
 
@@ -176,7 +232,7 @@ Every change is written to the audit log.
 | PATCH | `/admin/service-areas/:id` | `{name?, state?, isActive?}`; going live needs an active zone. |
 | POST | `/admin/service-areas/:id/zones` | `{name, zoneType: town\|village, deliveryMode?, pincode?}`. |
 | GET | `/admin/zones` | Every zone with `serviceAreaName`. `?serviceAreaId&zoneType&isActive&search&page&pageSize`. |
-| GET | `/admin/zones/:zoneId` | |
+| GET | `/admin/zones/:zoneId` | One zone with its `serviceAreaName`. |
 | PATCH | `/admin/zones/:zoneId` | `{name?, zoneType?, deliveryMode?, pincode?, isActive?}`. |
 | GET | `/admin/vendors` | `?status&search&page&pageSize`. |
 | POST | `/admin/vendors` | `{businessName, ownerName, phone, email?, gstin?, userId?}`. |
@@ -192,11 +248,11 @@ Every change is written to the audit log.
 | POST | `/admin/stores/:id/status` | `{status, reason?}`; going live returns `NOT_READY` with what is missing. |
 | PATCH | `/admin/stores/:id/accepting` | `{isAcceptingOrders}`. |
 | GET | `/admin/delivery-partners` | `?status&serviceAreaId&isOnline&search&page&pageSize`. |
-| GET | `/admin/delivery-partners/:id` | |
+| GET | `/admin/delivery-partners/:id` | One rider: town, vehicle, approval `status` and `isOnline`. |
 | PATCH | `/admin/delivery-partners/:id` | `{serviceAreaId?, vehicleType?, vehicleNumber?}`. |
 | POST | `/admin/delivery-partners/:id/status` | `{status, reason?}`. |
 | GET | `/admin/users` | `?role&isActive&search&page&pageSize`. |
-| GET | `/admin/users/:id` | |
+| GET | `/admin/users/:id` | One account; a vendor account also carries its `vendor` record. |
 | POST | `/admin/users/:id/status` | `{isActive, reason?}`; customers and staff only, never yourself. |
 | POST | `/admin/users/:id/sessions/revoke` | Sign a user out everywhere. |
 | GET | `/admin/users/:id/addresses` | A customer's saved addresses, for support. |
@@ -204,7 +260,7 @@ Every change is written to the audit log.
 | GET | `/admin/audit-logs` | `?entityType&entityId&actorId&page&pageSize`. |
 | GET | `/admin/categories` | Whole tree with `parentName`, `productCount`, `activeProductCount`, `imageUrl`. |
 | POST | `/admin/categories` | `{name, parentId?, sortOrder?}`. Two levels only. |
-| GET | `/admin/categories/:id` | |
+| GET | `/admin/categories/:id` | One category, with the same fields as the tree. |
 | PATCH | `/admin/categories/:id` | `{name?, parentId?, sortOrder?, isActive?}`. Switching off needs no active products or subcategories (`NOT_READY`). |
 | PUT | `/admin/categories/:id/image` | Sets the category's one picture (replaces any earlier one). The body is the image file itself — see "Images" below. |
 | DELETE | `/admin/categories/:id/image` | Removes the picture. 409 when there is none. |
@@ -220,7 +276,7 @@ Every change is written to the audit log.
 | GET | `/admin/variants` | Pack sizes with `productName`, for pickers. `?search&isActive&page&pageSize`. |
 | GET | `/admin/listings` | `?storeId&productId&variantId&search&isAvailable&isActive&stockMode&lowStock&inStock&page&pageSize` (`inStock` = tracked listings with / without free stock). Rows carry store, product and pack names, `pricePaise`, `mrpPaise`, `stockMode`, `isSellable`, `updatedByName`, and for `tracked` listings `onHand`, `reserved`, `availableQuantity` (null when untracked), `lowStockThreshold`, `isLowStock`. A tracked listing is sellable only with `availableQuantity > 0`. |
 | POST | `/admin/stores/:id/listings` | `{variantId, pricePaise, mrpPaise?, stockMode?: tracked\|untracked, isAvailable?}`. One listing per pack size per store. Hubs default to `tracked`. |
-| GET | `/admin/listings/:id` | |
+| GET | `/admin/listings/:id` | One listing: price, MRP, stock mode, stock figures (`onHand`, `reserved`, `availableQuantity`) and `isSellable`. |
 | PATCH | `/admin/listings/:id` | `{pricePaise?, mrpPaise?, stockMode?, isAvailable?, isActive?, lowStockThreshold?}`. Price never above MRP. `lowStockThreshold` null = no warning. |
 | GET | `/admin/listings/:id/stock-movements` | Stock history, newest first; `?type&page&pageSize`. Rows carry `type`, `onHandChange`, `reservedChange`, `onHandAfter`, `reservedAfter`, `reason`, `referenceText`, `actorName`. |
 | POST | `/admin/listings/:id/stock-movements` | `{type, quantity, reason, reference?}`. `type`: `opening_balance` (once), `purchase_receipt`, `return_restock` (add, quantity ≥ 1); `damage`, `expiry_wastage` (remove, quantity ≥ 1); `manual_adjustment` (signed, ≠ 0); `stock_count` (quantity = counted total). Reason required. Only for `tracked` listings, otherwise `NOT_READY`. Taking stock below 0 or below what is held for orders returns `INSUFFICIENT_STOCK`. Returns `{movement, listing}`. |
@@ -231,7 +287,7 @@ Every change is written to the audit log.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/admin/orders` | Store orders, newest first; `?status&storeId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`. |
+| GET | `/admin/orders` | Store orders, newest first; `?status&paymentStatus&sourceType&storeId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`. |
 | GET | `/admin/orders/:id` | The order with `items` (prices as paid), `history` (`fromStatus`, `toStatus`, `reason`, `actorName`), `checkout` (address and totals) and `otherOrders` (the other shops in the same checkout). |
 | POST | `/admin/orders/:id/cancel` | `{reason}` (3–500 characters). Only before the rider picks it up (`pending_confirmation`, `confirmed`, `preparing`, `ready_for_pickup`), otherwise 409. Gives back held stock (`reservation_release`), leaves the other shops' orders as they are, and is audited (`order.cancel`). Refunds follow D-018. |
 
@@ -259,6 +315,6 @@ Server settings (`.env`, see `.env.example`):
 |---|---|
 | `STORAGE_DRIVER` | `disabled` or `supabase`. |
 | `SUPABASE_URL` | The project URL, `https://<ref>.supabase.co`. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Secret key used only by the server to upload and delete. Never put it in an app or the panel. |
+| `SUPABASE_SECRET_KEY` | Preferred Supabase secret API key, used only by the server to upload and delete. Legacy `SUPABASE_SERVICE_ROLE_KEY` is also accepted. Never put either key in an app or the panel. |
 | `SUPABASE_STORAGE_BUCKET` | A **public** bucket, so apps can load pictures by URL. |
 | `IMAGE_MAX_BYTES`, `IMAGE_MAX_PER_PRODUCT` | Optional upload limits (defaults 5 MB and 8). |

@@ -1,5 +1,6 @@
 const env = require("../config/env");
 const ApiError = require("../utils/ApiError");
+const logger = require("../utils/logger");
 
 const CODES = {
   400: "BAD_REQUEST",
@@ -63,7 +64,15 @@ function errorHandler(err, req, res, next) {
     return sendError(res, 409, "This record is linked to something that does not exist or is still in use.");
   }
 
-  console.error("Unhandled error:", req.method, req.path, err);
+  logger.error("request.failed", {
+    requestId: req.requestId,
+    method: req.method,
+    path: req.path,
+    userId: req.user?.id,
+    errorName: err?.name,
+    errorCode: err?.code,
+    errorMessage: env.nodeEnv === "production" ? undefined : err?.message,
+  });
   return sendError(res, 500, "Something went wrong. Please try again.", {
     stack: env.nodeEnv === "development" ? err && err.stack : undefined,
   });
