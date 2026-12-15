@@ -1,7 +1,7 @@
 # API Reference (interim)
 
-Base URL: `/api/v1`. All bodies are JSON. Until the OpenAPI spec exists, this
-list is the contract for the apps and the admin panel.
+Base URL: `/api/v1` for app APIs. Request bodies are JSON except binary image uploads.
+The [Postman walkthrough](postman/README.md) covers the three app APIs and admin dispatch.
 
 ## Conventions
 
@@ -137,10 +137,15 @@ payment, one delivery fee, one rider) with **one order per shop**.
 | DELETE | `/customer/cart` | Empties the cart. |
 | POST | `/customer/checkout/quote` | `{addressId}` (own, deliverable address). Returns the cart for that address plus `deliveryFeePaise`, `totalPaise`, `minOrderPaise`, `paymentMethods`, `canPlace` and `blockers: [{code, message}]`. |
 | POST | `/customer/checkout` | `{addressId, paymentMethod, expectedTotalPaise, idempotencyKey}`. Places the order. 201 with the checkout, its address copy, totals and `orders` (each with `items`). The same `idempotencyKey` again returns the same checkout with 200, so a double tap or retry never orders twice. |
-| GET | `/customer/orders` | Own checkouts, newest first, each with a short `orders` list. |
-| GET | `/customer/orders/:id` | One own checkout with its orders and items, plus `delivery: {status, riderName, deliveredAt, otp}` (`otp` is the code to give the rider; `null` once the delivery ends). Someone else's is 404. |
+| GET | `/customer/orders` | Own checkouts, newest first, each with current totals and a short `orders` list. |
+| GET | `/customer/orders/:id` | Own checkout with the original quote, current totals, store orders and items, and `delivery: {status, riderName, deliveredAt, otp}`. Give the code to the rider at the door. It is `null` after delivery or cancellation. Someone else's checkout is 404. |
 
-**Line problems** (`items[].problems[].code`): `unavailable`, `not_enough_stock`.
+The original `itemsTotalPaise`, `deliveryFeePaise`, and `totalPaise` preserve the accepted quote.
+Use `currentItemsTotalPaise`, `currentDeliveryFeePaise`, and `currentTotalPaise` for the current basket and COD amount.
+Cancelled store orders contribute zero. Recalculation applies the flat fee booked at checkout once if any store order
+remains, and zero if every store cancels. The new amounts do not constitute payment collection or a refund.
+
+**Line problems** (`items[].problem`): `unavailable`, `not_enough_stock`, or `null`.
 **Shop problems** (`stores[].problems[].code`): `store_closed`, `not_delivering_here`.
 
 **Quote blockers** (`blockers[].code`; placing with one is 409 with that code):
@@ -163,6 +168,13 @@ Payment status starts `pending`; collecting payment comes later (D-017, D-019).
 | `MIN_ORDER_PAISE` | Minimum items total. Empty = no minimum. D-014. |
 | `MAX_SHOPS_PER_CHECKOUT` | Default 4 (D-030). |
 | `MAX_QUANTITY_PER_ITEM` | Default 50, a technical guard per line. |
+| `ORDER_ACCEPTANCE_EXPIRY_MINUTES` | Default 15 minutes from store-order creation. The API checks overdue orders at startup and about once a minute. |
+| `DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES` | Default 5 minutes. This makes an assignment visible for manual recovery; it does not auto-reassign a rider. |
+| `MAX_ACTIVE_DELIVERIES_PER_RIDER` | Default 1 active checkout per rider. Valid range 1â€“50; increase only after pilot capacity is validated. |
+
+The expiry job cancels overdue `pending_confirmation` orders on pending COD checkouts, releases their holds,
+and leaves accepted shops in the same checkout active. A vendor attempting to accept after the deadline
+gets HTTP 409 `ORDER_EXPIRED`, even if the next expiry scan has yet to run.
 
 ## Vendor app (role `vendor`)
 
@@ -176,11 +188,13 @@ Payment status starts `pending`; collecting payment comes later (D-017, D-019).
 | POST | `/vendor/listings/:id/stock-movements` | Same as the admin version, for an own store. |
 | PATCH | `/vendor/stores/:id/accepting` | `{isAcceptingOrders}`; only for an active store of an active vendor. |
 | GET | `/vendor/orders` | Own-store orders, newest first; `?status&storeId&search&page&pageSize`. |
-| GET | `/vendor/orders/:id` | One own-store order with items, checkout address/totals and status history. Another vendor's order is 404. |
-| POST | `/vendor/orders/:id/accept` | Moves `pending_confirmation` to `confirmed`; duplicate or out-of-order transitions are 409. |
+| GET | `/vendor/orders/:id` | One own-store order with item quantities (`quantity`, `pickedQuantity`, `packedQuantity`), checkout address/totals, and status history. Another vendor's order is 404. |
+| POST | `/vendor/orders/:id/accept` | Moves `pending_confirmation` to `confirmed` within the acceptance window. An overdue order awaiting the expiry scan returns 409 `ORDER_EXPIRED`. |
 | POST | `/vendor/orders/:id/prepare` | Moves `confirmed` to `preparing`. |
-| POST | `/vendor/orders/:id/ready` | Moves `preparing` to `ready_for_pickup`. |
-| POST | `/vendor/orders/:id/reject` | `{reason}` (3–500 characters). Only while `pending_confirmation`; cancels only this store order and releases its held stock. |
+| PUT | `/vendor/orders/:id/items/:itemId/packing` | While preparing, saves `{pickedQuantity, packedQuantity}` for one order item and returns the updated line. Counts must be whole numbers with `0 ≤ packedQuantity ≤ pickedQuantity ≤ quantity`. Send the same counts again to retry safely. |
+| POST | `/vendor/orders/:id/ready` | Moves `preparing` to `ready_for_pickup` once all ordered quantities are packed. Otherwise returns 409 `NOT_READY` with the incomplete order item IDs in `fields[].field`. |
+| GET | `/vendor/orders/:id/pickup-code` | Returns `{stopId, pickupCode}` for the vendor's own ready order once the assigned rider accepts and the stop is still pending. Show the six-digit code to the rider at the handover. |
+| POST | `/vendor/orders/:id/reject` | `{reason}` (3–500 characters). Only while `pending_confirmation`; cancels this store order and its pickup stop, releases held stock, and recalculates the checkout amount. |
 
 Every vendor order transition is written to order history and the audit log. A vendor
 cannot change another store's order, alter the paid totals or mark an order delivered.
@@ -188,18 +202,28 @@ cannot change another store's order, alter the paid totals or mark an order deli
 ## Delivery and dispatch
 
 One delivery task is created for each checkout, with one ordered pickup stop per store order.
-Admin dispatch is available only after every shop has marked its order `ready_for_pickup`.
+Admin dispatch is available after every remaining shop has marked its order `ready_for_pickup`.
+Cancelled stops stay visible with status `cancelled` and can be skipped. If every shop cancels,
+the task is cancelled and the customer delivery code is hidden.
 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/delivery-tasks` | Dispatch list; `?status&search&page&pageSize`. |
+| GET | `/admin/delivery-tasks/recovery` | Lists tasks assigned but unaccepted for `DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES` (default 5), with no picked-up stop. `meta.timeoutMinutes` reports the active window. |
+| GET | `/admin/delivery-tasks/exceptions` | Exception queue. Filters are `status=open\|resolved` (default open), `taskId`, `page`, and `pageSize`. Rows include the task and checkout references, reported and resolved times, actors, and notes. |
 | GET | `/admin/delivery-tasks/:id` | Checkout address plus every pickup stop. |
-| POST | `/admin/delivery-tasks/:id/assign` | `{riderId, reason?}` assigns or reassigns an active, online rider from the checkout's service area. Reassignment requires a reason. |
-| GET | `/delivery/assigned` | Only tasks assigned to the signed-in rider; `?status&page&pageSize`. |
-| POST | `/delivery/tasks/:id/accept` | Accepts an assigned task. |
+| POST | `/admin/delivery-tasks/:id/assign` | `{riderId, reason?}` assigns or reassigns an active, online rider from the checkout's service area. Reassignment requires a reason. Enforces `MAX_ACTIVE_DELIVERIES_PER_RIDER` (default 1) under a rider lock. |
+| POST | `/admin/delivery-tasks/:id/recover-assignment` | `{reason}` releases an assignment only after the configured timeout, while still `assigned`, not accepted, and with no picked-up items. The task returns to `unassigned`; assignment history and the audit log record the previous rider and reason. |
+| POST | `/admin/delivery-tasks/:id/exceptions/:exceptionId/resume` | `{note}` (3–500 characters). An admin records why the rider may continue the existing task. Repeating the same resolution is safe. |
+| GET | `/admin/delivery-tasks/:id/exceptions/:exceptionId/return` | Returns picked items, the physical inspection if confirmed, and the separate COD observation if recorded. |
+| PUT | `/admin/delivery-tasks/:id/exceptions/:exceptionId/return` | Confirms a physical return after inspection. Send `{note, items: [{orderItemId, sellableQuantity, damagedQuantity, missingQuantity}]}`. Include each picked item once, with quantities that add up to the ordered amount. Repeat the same payload to retry safely. |
+| PUT | `/admin/delivery-tasks/:id/exceptions/:exceptionId/cod-collected` | Records `{amountPaise, note}` separately for a COD exception at delivery or after a confirmed return. Zero records that nothing was collected. The same observation can be retried. |
+| GET | `/delivery/assigned` | Only tasks assigned to the signed-in rider; `?status&page&pageSize`. Task responses include the payment method and current totals, including `currentTotalPaise` for COD. |
+| POST | `/delivery/tasks/:id/accept` | Accepts an assigned task if the rider account is active and the rider is within the configured active-task limit. |
 | POST | `/delivery/tasks/:id/reject` | `{reason}` rejects an assigned task, returns it to the unassigned queue and preserves assignment history. |
-| POST | `/delivery/tasks/:id/stops/:stopId/pickup` | Confirms one shop pickup. After the final stop, every store order moves to `out_for_delivery` in one transaction. Duplicate stop confirmation is 409. |
+| POST | `/delivery/tasks/:id/stops/:stopId/pickup` | `{pickupCode}` confirms one shop pickup with the six-digit code from its vendor. Wrong codes return 400 `INVALID_PICKUP_CODE`. Repeated wrong codes lock this stop and return 429. A cancelled stop or duplicate pickup returns 409. Verified stops show `pickupVerifiedAt`. Once the rider collects all remaining stops, their orders move to `out_for_delivery`. |
 | POST | `/delivery/tasks/:id/deliver` | `{otp}` — the six-digit checkout code the customer reads out at the door. Only for `out_for_delivery`. A wrong code is 400 `INVALID_OTP`; after `DELIVERY_OTP_MAX_ATTEMPTS` (default 5) wrong codes the task is locked for `DELIVERY_OTP_LOCK_MINUTES` (default 15): 429 `TOO_MANY_ATTEMPTS`. On success every store order becomes `delivered`, held stock becomes a `sale_deduction`, and the task records `proofMethod`. |
+| POST | `/delivery/tasks/:id/exceptions` | `{clientReportId, reason, notes?}`. The assigned rider can report an issue after accepting a task. First submission is 201. Retry with the same UUID and body for HTTP 200 and the original report. |
 
 **Delivery code.** `DELIVERY_OTP_MODE=per_order` (default) creates a distinct six-digit code for each
 checkout. The customer sees it as `delivery.otp` on their own `GET /customer/orders/:id` until delivery
@@ -208,15 +232,43 @@ ends; rider and admin task responses never include it. Only a keyed digest and r
 while deliveries are active. `static` remains for local compatibility with existing development tasks
 and is refused in production. `disabled` switches delivery completion off. SMS remains pending D-020.
 
-Failed-delivery outcomes (customer unreachable, refused, wrong address) are not built yet; an
-admin can still cancel a store order that has not left with the rider.
+**Pickup code.** An assigned rider submits the vendor's separate code for each stop. The server derives it from a stop nonce, the assigned rider ID, and the same stable delivery secret. Each successful pickup consumes the code. Wrong attempts are counted independently per stop using `DELIVERY_OTP_MAX_ATTEMPTS` and `DELIVERY_OTP_LOCK_MINUTES`. The code is available only through the owning vendor's pickup-code endpoint. Orders already marked ready before migration 012 keep that status and still require pickup verification.
+
+**Assignment recovery and capacity.** The pilot default is one active checkout per rider. Active means `assigned`, `accepted`, `picking_up`, or `out_for_delivery`; rider-row locks serialize assignment and acceptance so concurrent requests cannot overbook a rider. `DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES` (default 5) only exposes unaccepted assignments for manual recovery; it never auto-reassigns. Recovery is refused after acceptance or any pickup, when rider custody has begun. Operators can change these bounds in the backend environment and restart the API after operational capacity has been validated.
+
+**Exceptions.** Reasons include `customer_unreachable`, `incorrect_address`, `customer_refused`,
+`rider_vehicle_issue`, `store_handover_delay`, `product_damaged`, and `payment_discrepancy`.
+An open report appears on its task as `openExceptionId` and pauses pickup and delivery with HTTP 409
+`DELIVERY_EXCEPTION_OPEN` until admin review. The report leaves stock, order status, and payments as they were.
+An admin may resume the task at its current step. If all uncollected shop orders are cancelled through the
+ordinary cancellation flow, that closes the report too.
+
+**Physical returns.** If the rider already collected goods, accept and inspect the returned parcel before
+confirming the return. For a partly collected checkout, cancel any remaining uncollected shop orders first.
+Inspection releases the collected items' holds. Sellable units stay in on-hand stock, damaged or missing units
+are written off, and untracked items keep the inspection record without stock movements. The affected store orders
+become `delivery_failed`, the task becomes `failed`, and the checkout's current COD obligation goes to zero.
+Record any cash already collected through the separate COD observation endpoint. That record preserves the actual
+amount for reconciliation, without creating a cash handover, settlement, or refund or changing the payment status.
 
 ## Rider app (role `delivery_partner`)
 
 | Method | Path | Notes |
 |---|---|---|
 | PATCH | `/delivery/availability` | `{isOnline}`. |
-| GET | `/delivery/assigned` | Placeholder until Phase 6. |
+| GET | `/delivery/assigned` | Lists tasks assigned to the signed-in rider. See Delivery and dispatch for filters and actions. |
+
+## Vendor and rider notifications
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/notifications` | Signed-in vendor or rider inbox, newest first. Supports `page` and `pageSize`. Rows contain `id`, `kind`, `entityId`, and `createdAt`. |
+| PUT | `/notifications/devices` | Register an Expo token for the current vendor or rider session with `{token}`. Saves or rebinds the token and returns only the device `id`. |
+| DELETE | `/notifications/devices/:id` | Disable push for this device in the current session. Safe to repeat. |
+
+`vendor_order_created` points to a store order. `rider_assignment` points to a delivery task. After sign-in, when the app returns to the foreground, when a push arrives, and periodically while the work queue is open, refresh `GET /vendor/orders` or `GET /delivery/assigned` to get the current state. Fetch the inbox for recent events and deduplicate by notification ID. Older inbox messages can refer to completed or reassigned work.
+
+Order creation and rider assignment save the inbox event and device jobs in the same transaction. Push is off by default. Set `PUSH_PROVIDER=expo` after configuring the two mobile builds and set `EXPO_PUSH_ACCESS_TOKEN` if using Expo enhanced push security. Push previews contain generic text and a notification ID. The worker retries transient send failures while the alert is fresh, skips alerts after five minutes or when the work is no longer actionable, and checks Expo receipts. An accepted receipt means the mobile push service accepted the message. The app may still need a refresh to see current work.
 
 ## Admin panel (role `super_admin`, all under `/admin`)
 
@@ -225,7 +277,8 @@ Every change is written to the audit log.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/me` | The signed-in admin. |
-| GET | `/admin/dashboard` | Counts, including `pendingVendors`, `pendingRiders`, `pendingStores` (waiting for an admin). |
+| GET | `/admin/dashboard` | Work queue counts, including `overdueOrders`, `staleAssignments`, and `openDeliveryExceptions`. Includes the active order acceptance and assignment recovery windows in minutes. |
+| GET | `/admin/notifications/summary` | Push provider, current queued and awaiting receipt counts, and counts of provider accepted, failed and skipped deliveries over the last 24 hours. |
 | GET | `/admin/service-areas` | All towns with zone and store counts. |
 | POST | `/admin/service-areas` | `{name, state}`; created off. |
 | GET | `/admin/service-areas/:id` | With `zones`. |
@@ -247,8 +300,8 @@ Every change is written to the audit log.
 | PUT | `/admin/stores/:id/hours` | `{hours: [{dayOfWeek 0-6, opensAt "HH:MM", closesAt "HH:MM"}]}`. |
 | POST | `/admin/stores/:id/status` | `{status, reason?}`; going live returns `NOT_READY` with what is missing. |
 | PATCH | `/admin/stores/:id/accepting` | `{isAcceptingOrders}`. |
-| GET | `/admin/delivery-partners` | `?status&serviceAreaId&isOnline&search&page&pageSize`. |
-| GET | `/admin/delivery-partners/:id` | One rider: town, vehicle, approval `status` and `isOnline`. |
+| GET | `/admin/delivery-partners` | `?status&serviceAreaId&isOnline&search&page&pageSize`. Rows include `activeDeliveryTasks` and `maxActiveDeliveryTasks`. |
+| GET | `/admin/delivery-partners/:id` | One rider: town, vehicle, approval `status`, `isOnline`, active task count and configured limit. |
 | PATCH | `/admin/delivery-partners/:id` | `{serviceAreaId?, vehicleType?, vehicleNumber?}`. |
 | POST | `/admin/delivery-partners/:id/status` | `{status, reason?}`. |
 | GET | `/admin/users` | `?role&isActive&search&page&pageSize`. |
@@ -289,7 +342,7 @@ Every change is written to the audit log.
 |---|---|---|
 | GET | `/admin/orders` | Store orders, newest first; `?status&paymentStatus&sourceType&storeId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`. |
 | GET | `/admin/orders/:id` | The order with `items` (prices as paid), `history` (`fromStatus`, `toStatus`, `reason`, `actorName`), `checkout` (address and totals) and `otherOrders` (the other shops in the same checkout). |
-| POST | `/admin/orders/:id/cancel` | `{reason}` (3–500 characters). Only before the rider picks it up (`pending_confirmation`, `confirmed`, `preparing`, `ready_for_pickup`), otherwise 409. Gives back held stock (`reservation_release`), leaves the other shops' orders as they are, and is audited (`order.cancel`). Refunds follow D-018. |
+| POST | `/admin/orders/:id/cancel` | `{reason}` (3–500 characters). Only before that shop's pickup, otherwise 409. Gives back held stock, cancels its stop, recalculates the checkout amount, and records an audit entry. Other shops continue. Refunds follow D-018. |
 
 Statuses: `pending_confirmation`, `confirmed`, `preparing`, `ready_for_pickup`,
 `out_for_delivery`, `delivered`, `cancelled`, `delivery_failed`. Shop and rider status

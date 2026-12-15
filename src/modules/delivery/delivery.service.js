@@ -7,6 +7,107 @@ const orderRepository = require("../order/order.repository");
 const { recordMovement } = require("../inventory/inventory.service");
 const otpService = require("./otp.service");
 const repo = require("./delivery.repository");
+const exceptions = require("./delivery-exception.repository");
+const notifications = require("../notification/notification.repository");
+
+const EXCEPTION_TASK_STATUSES = ["accepted", "picking_up", "out_for_delivery"];
+
+function requireNoOpenException(task) {
+  if (task.openExceptionId) {
+    throw new ApiError(409, "An admin must review the open delivery exception", [], "DELIVERY_EXCEPTION_OPEN");
+  }
+}
+
+async function reportException(taskId, riderId, input) {
+  return withTransaction(async (db) => {
+    const task = await repo.findTask(taskId, db, { lock: true });
+    if (!task || task.riderId !== riderId) throw new ApiError(404, "Delivery task not found");
+    const existing = await exceptions.findByReportId(taskId, input.clientReportId, db);
+    if (existing) {
+      if (existing.reportedBy !== riderId || existing.reason !== input.reason || existing.notes !== (input.notes ?? null)) {
+        throw new ApiError(409, "This report ID already belongs to a different report", [], "CONFLICT");
+      }
+      return { exception: existing, replayed: true };
+    }
+    requireNoOpenException(task);
+    if (!EXCEPTION_TASK_STATUSES.includes(task.status)) {
+      throw new ApiError(409, "An exception can only be reported for an active accepted task", [], "CONFLICT");
+    }
+    const exception = await exceptions.create(task, riderId, input, db);
+    await auditRepository.record(db, {
+      actorId: riderId, action: "delivery.exception_reported", entityType: "delivery_exception",
+      entityId: exception.id, after: exception,
+    });
+    return { exception, replayed: false };
+  });
+}
+
+async function resumeException(taskId, exceptionId, adminId, note) {
+  return withTransaction(async (db) => {
+    const task = await repo.findTask(taskId, db, { lock: true });
+    if (!task) throw new ApiError(404, "Delivery task not found");
+    const before = await exceptions.findById(taskId, exceptionId, db);
+    if (!before) throw new ApiError(404, "Delivery exception not found");
+    if (before.resolution === "resume" && before.resolutionNote === note) return before;
+    if (before.resolvedAt || !EXCEPTION_TASK_STATUSES.includes(task.status)) {
+      throw new ApiError(409, "This delivery exception can no longer be resumed", [], "CONFLICT");
+    }
+    const after = await exceptions.resolve(exceptionId, adminId, "resume", note, db);
+    await auditRepository.record(db, {
+      actorId: adminId, action: "delivery.exception_resumed", entityType: "delivery_exception",
+      entityId: exceptionId, before, after,
+    });
+    return after;
+  });
+}
+
+async function listRecoverableAssignments({ page, pageSize }) {
+  const timeoutMinutes = env.delivery.assignmentTimeoutMinutes;
+  return { ...(await repo.listStaleAssignments({ page, pageSize, timeoutMinutes })), timeoutMinutes };
+}
+
+async function recoverAssignment(taskId, actorId, reason) {
+  return withTransaction(async (db) => {
+    const before = await repo.findTask(taskId, db, { lock: true });
+    if (!before) throw new ApiError(404, "Delivery task not found");
+    const eligible = await repo.isStaleUnacceptedAssignment(
+      taskId,
+      env.delivery.assignmentTimeoutMinutes,
+      db
+    );
+    if (!eligible) {
+      throw new ApiError(
+        409,
+        `Only assignments unaccepted for at least ${env.delivery.assignmentTimeoutMinutes} minutes and with no picked-up items can be recovered`,
+        [],
+        "ASSIGNMENT_NOT_RECOVERABLE"
+      );
+    }
+    await repo.recoverAssignment(taskId, { riderId: before.riderId, actorId, reason }, db);
+    const after = await repo.findTask(taskId, db);
+    await auditRepository.record(db, {
+      actorId,
+      action: "delivery.assignment_recovered",
+      entityType: "delivery_task",
+      entityId: taskId,
+      before,
+      after: { ...after, previousRiderId: before.riderId, recoveryReason: reason },
+    });
+    return after;
+  });
+}
+
+async function requireRiderCapacity(riderId, taskId, db) {
+  const active = await repo.countActiveTasksForRider(riderId, taskId, db);
+  if (active >= env.delivery.maxActiveTasksPerRider) {
+    throw new ApiError(
+      409,
+      `Rider has reached the active delivery limit (${env.delivery.maxActiveTasksPerRider})`,
+      [],
+      "RIDER_CAPACITY_REACHED"
+    );
+  }
+}
 
 async function assign(taskId, riderId, actorId, reason) {
   return withTransaction(async (db) => {
@@ -29,6 +130,7 @@ async function assign(taskId, riderId, actorId, reason) {
       throw new ApiError(409, "The rider does not serve this delivery area", [], "NOT_SERVICEABLE");
     }
     if (before.riderId === riderId) throw new ApiError(409, "This rider is already assigned", [], "CONFLICT");
+    await requireRiderCapacity(riderId, taskId, db);
     if (before.riderId && (!reason || reason.trim().length < 3)) {
       throw new ApiError(400, "A reason is required when reassigning a delivery", [
         { field: "reason", message: "Write why the rider is being changed" },
@@ -46,6 +148,7 @@ async function assign(taskId, riderId, actorId, reason) {
       },
       db
     );
+    await notifications.riderAssigned(db, taskId, riderId);
     const after = await repo.findTask(taskId, db);
     await auditRepository.record(db, {
       actorId,
@@ -66,6 +169,11 @@ async function accept(taskId, riderId) {
     if (before.status !== "assigned") {
       throw new ApiError(409, "This delivery task is not waiting for your acceptance", [], "CONFLICT");
     }
+    const rider = await riderRepository.findById(riderId, db, { lock: true });
+    if (!rider || rider.status !== "active") {
+      throw new ApiError(409, "Your rider account is not active", [], "RIDER_NOT_ELIGIBLE");
+    }
+    await requireRiderCapacity(riderId, taskId, db);
     await repo.acceptAssignment(taskId, { riderId }, db);
     return repo.findTask(taskId, db);
   });
@@ -83,21 +191,30 @@ async function reject(taskId, riderId, reason) {
   });
 }
 
-async function pickup(taskId, stopId, riderId) {
-  return withTransaction(async (db) => {
+async function pickup(taskId, stopId, riderId, pickupCode) {
+  const outcome = await withTransaction(async (db) => {
     const task = await repo.findTask(taskId, db, { lock: true });
     if (!task || task.riderId !== riderId) throw new ApiError(404, "Delivery task not found");
+    requireNoOpenException(task);
     if (!["accepted", "picking_up"].includes(task.status)) {
       throw new ApiError(409, "This delivery task is not ready for pickup", [], "CONFLICT");
     }
 
     const stop = await repo.findStop(taskId, stopId, db, { lock: true });
     if (!stop) throw new ApiError(404, "Pickup stop not found");
+    if (stop.status === "cancelled") {
+      throw new ApiError(409, "This pickup stop was cancelled", [], "CONFLICT");
+    }
     if (stop.status !== "pending") {
       throw new ApiError(409, "This pickup stop is already confirmed", [], "CONFLICT");
     }
     if (stop.orderStatus !== "ready_for_pickup") {
       throw new ApiError(409, "This shop's order is no longer ready for pickup", [], "CONFLICT");
+    }
+    const verification = await repo.readPickupVerification(stopId, db);
+    if (verification.locked) return { locked: true };
+    if (!otpService.matchesPickupCode(stopId, verification.pickupNonce, riderId, pickupCode)) {
+      return { locked: await repo.recordPickupFailure(stopId, env.delivery, db), wrong: true };
     }
 
     await repo.pickupStop(stopId, db);
@@ -115,8 +232,15 @@ async function pickup(taskId, stopId, riderId) {
       before: stop,
       after: after.stops.find((candidate) => candidate.id === stopId),
     });
-    return after;
+    return { task: after };
   });
+  if (outcome.locked) {
+    throw new ApiError(429, "Too many wrong pickup codes. Try again when the pickup unlocks.", [], "TOO_MANY_ATTEMPTS");
+  }
+  if (outcome.wrong) {
+    throw new ApiError(400, "The pickup code is not correct", [], "INVALID_PICKUP_CODE");
+  }
+  return outcome.task;
 }
 
 /**
@@ -131,6 +255,7 @@ async function deliver(taskId, riderId, otp) {
   const outcome = await withTransaction(async (db) => {
     const before = await repo.findTask(taskId, db, { lock: true });
     if (!before || before.riderId !== riderId) throw new ApiError(404, "Delivery task not found");
+    requireNoOpenException(before);
     if (before.status !== "out_for_delivery") {
       throw new ApiError(409, "Collect every shop's order before completing the delivery", [], "CONFLICT");
     }
@@ -180,4 +305,7 @@ async function deliver(taskId, riderId, otp) {
   return outcome.task;
 }
 
-module.exports = { assign, accept, reject, pickup, deliver };
+module.exports = {
+  assign, accept, reject, pickup, deliver, reportException, resumeException,
+  listRecoverableAssignments, recoverAssignment,
+};

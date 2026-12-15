@@ -247,8 +247,12 @@ test("only the Super Admin can change the catalogue, vendors and order status", 
     ["POST", "/api/v1/admin/service-areas", { name: "X", state: "Y" }],
     ["POST", "/api/v1/admin/orders/00000000-0000-4000-8000-000000000000/cancel", { reason: "Testing" }],
     ["GET", "/api/v1/admin/delivery-tasks", undefined],
+    ["GET", "/api/v1/admin/delivery-tasks/recovery", undefined],
     ["POST", "/api/v1/admin/delivery-tasks/00000000-0000-4000-8000-000000000000/assign", {
       riderId: "00000000-0000-4000-8000-000000000001",
+    }],
+    ["POST", "/api/v1/admin/delivery-tasks/00000000-0000-4000-8000-000000000000/recover-assignment", {
+      reason: "Not accepted in time",
     }],
   ]) {
     const { status } = await call(method, path, { token: customer, body });
@@ -291,9 +295,10 @@ test("delivery pickup rejects rider requests before an assigned task exists", as
   const original = deliveryRepository.findTask;
   deliveryRepository.findTask = async () => null;
   try {
-    const result = await call("POST", `/api/v1/delivery/tasks/${taskId}/stops/${stopId}/pickup`, {
-      token: rider,
-    });
+    const path = `/api/v1/delivery/tasks/${taskId}/stops/${stopId}/pickup`;
+    assert.equal((await call("POST", path, { token: rider, body: {} })).status, 400);
+    assert.equal((await call("POST", path, { token: rider, body: { pickupCode: "ABCDEF" } })).status, 400);
+    const result = await call("POST", path, { token: rider, body: { pickupCode: "123456" } });
     assert.equal(result.status, 404);
   } finally {
     deliveryRepository.findTask = original;

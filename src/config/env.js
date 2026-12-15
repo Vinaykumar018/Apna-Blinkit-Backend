@@ -61,6 +61,7 @@ const env = {
     maxShopsPerCheckout: Number(process.env.MAX_SHOPS_PER_CHECKOUT) || 4,
     // Technical limit on one cart line, not a business rule.
     maxQuantityPerItem: Number(process.env.MAX_QUANTITY_PER_ITEM) || 50,
+    acceptanceExpiryMinutes: optionalInt(process.env.ORDER_ACCEPTANCE_EXPIRY_MINUTES) ?? 15,
   },
   // Delivery completion proof. Per-checkout codes are derived and verified with this stable secret.
   delivery: {
@@ -70,6 +71,14 @@ const env = {
     staticOtp: process.env.DELIVERY_STATIC_OTP || "1234",
     otpMaxAttempts: Number(process.env.DELIVERY_OTP_MAX_ATTEMPTS) || 5,
     otpLockMinutes: Number(process.env.DELIVERY_OTP_LOCK_MINUTES) || 15,
+    // Only assignments a rider has not accepted are eligible for manual recovery.
+    assignmentTimeoutMinutes: optionalInt(process.env.DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES) ?? 5,
+    // Pilot safety limit until rider capacity is proven in operations.
+    maxActiveTasksPerRider: optionalInt(process.env.MAX_ACTIVE_DELIVERIES_PER_RIDER) ?? 1,
+  },
+  push: {
+    provider: process.env.PUSH_PROVIDER || "disabled",
+    expoAccessToken: process.env.EXPO_PUSH_ACCESS_TOKEN || "",
   },
   adminSeed: {
     name: process.env.ADMIN_NAME || "Super Admin",
@@ -96,6 +105,9 @@ function getEnvProblems({ forSeeder = false } = {}) {
     problems.push("DATABASE_SSL_CA_FILE must point to a readable CA certificate file.");
   }
   if (!env.jwtSecret) problems.push("JWT_SECRET is required.");
+  if (!["disabled", "expo"].includes(env.push.provider)) {
+    problems.push("PUSH_PROVIDER must be 'disabled' or 'expo'.");
+  }
   if (!["disabled", "console"].includes(env.otp.provider)) {
     problems.push("OTP_PROVIDER must be 'disabled' or 'console' until an SMS provider is integrated.");
   }
@@ -122,6 +134,10 @@ function getEnvProblems({ forSeeder = false } = {}) {
   if (!(Number.isInteger(maxShopsPerCheckout) && maxShopsPerCheckout >= 1)) {
     problems.push("MAX_SHOPS_PER_CHECKOUT must be a whole number of at least 1.");
   }
+  if (!Number.isInteger(env.orders.acceptanceExpiryMinutes) || env.orders.acceptanceExpiryMinutes < 1 ||
+      env.orders.acceptanceExpiryMinutes > 1440) {
+    problems.push("ORDER_ACCEPTANCE_EXPIRY_MINUTES must be a whole number from 1 to 1440.");
+  }
 
   if (!["per_order", "static", "disabled"].includes(env.delivery.otpMode)) {
     problems.push("DELIVERY_OTP_MODE must be 'per_order', 'static' or 'disabled'.");
@@ -131,6 +147,14 @@ function getEnvProblems({ forSeeder = false } = {}) {
   }
   if (env.delivery.otpMode === "static" && !/^\d{4,6}$/.test(env.delivery.staticOtp)) {
     problems.push("DELIVERY_STATIC_OTP must be 4 to 6 digits.");
+  }
+  if (!Number.isInteger(env.delivery.assignmentTimeoutMinutes) || env.delivery.assignmentTimeoutMinutes < 1 ||
+      env.delivery.assignmentTimeoutMinutes > 1440) {
+    problems.push("DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES must be a whole number from 1 to 1440.");
+  }
+  if (!Number.isInteger(env.delivery.maxActiveTasksPerRider) || env.delivery.maxActiveTasksPerRider < 1 ||
+      env.delivery.maxActiveTasksPerRider > 50) {
+    problems.push("MAX_ACTIVE_DELIVERIES_PER_RIDER must be a whole number from 1 to 50.");
   }
 
   if (isProduction) {

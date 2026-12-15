@@ -1,6 +1,8 @@
 // Placing a checkout and cancelling a store order. Docs: 05/01 placement flow,
 // 05/03 stock reservation, D-029 (one checkout, one order per shop), D-030.
 const ApiError = require("../../utils/ApiError");
+const env = require("../../config/env");
+const logger = require("../../utils/logger");
 const { withTransaction } = require("../../config/db");
 const auditRepository = require("../audit/audit.repository");
 const addressRepository = require("../address/address.repository");
@@ -8,6 +10,7 @@ const cartRepository = require("../cart/cart.repository");
 const cartService = require("../cart/cart.service");
 const deliveryRepository = require("../delivery/delivery.repository");
 const deliveryOtp = require("../delivery/otp.service");
+const notifications = require("../notification/notification.repository");
 const { recordMovement } = require("../inventory/inventory.service");
 const repo = require("./order.repository");
 
@@ -84,6 +87,7 @@ async function place(customerId, { addressId, paymentMethod, expectedTotalPaise,
         db
       );
       await repo.addHistory(order.id, { toStatus: "pending_confirmation", actorId: customerId, reason: "Order placed" }, db);
+      await notifications.vendorOrderCreated(db, order.id);
       for (const line of lines.filter((l) => l.storeId === store.storeId)) {
         await repo.addItem(order.id, line, db);
         if (line.stockMode === "tracked") holds.push({ order, line });
@@ -123,12 +127,19 @@ async function cancel(orderId, {
   vendorId = null,
   allowedStatuses = CANCELLABLE,
   auditAction = "order.cancel",
+  expiryMinutes = null,
 }) {
   return withTransaction(async (db) => {
+    // Dispatch and pickup also take the task lock before changing its orders.
+    const task = await deliveryRepository.lockTaskForOrder(orderId, db);
     const before = await repo.findOrder(orderId, db, { lock: true });
     if (!before || (vendorId && before.vendorId !== vendorId)) throw new ApiError(404, "Order not found");
+    if (expiryMinutes !== null && !(await repo.hasExpired(orderId, expiryMinutes, db))) return null;
     if (!allowedStatuses.includes(before.status)) {
       throw new ApiError(409, `An order that is ${before.status.replaceAll("_", " ")} cannot be cancelled`, [], "CONFLICT");
+    }
+    if (task?.stopStatus === "picked_up") {
+      throw new ApiError(409, "This shop's order has already been picked up", [], "CONFLICT");
     }
     for (const hold of await repo.lockHeldReservations(orderId, db)) {
       await recordMovement(db, {
@@ -144,11 +155,33 @@ async function cancel(orderId, {
       await repo.closeReservation(hold.id, "released", db);
     }
     await repo.setStatus(orderId, "cancelled", { cancelReason: reason }, db);
+    if (task) await deliveryRepository.cancelStop(task.id, orderId, actorId, db);
     await repo.addHistory(orderId, { fromStatus: before.status, toStatus: "cancelled", actorId, reason }, db);
     const after = await repo.findOrder(orderId, db);
     await auditRepository.record(db, { actorId, action: auditAction, entityType: "order", entityId: orderId, before, after });
     return after;
   });
+}
+
+async function expireUnacceptedOrders() {
+  const minutes = env.orders.acceptanceExpiryMinutes;
+  const candidates = await repo.expiredPendingOrders(minutes, 50);
+  let expired = 0;
+  for (const orderId of candidates) {
+    try {
+      const order = await cancel(orderId, {
+        actorId: null,
+        allowedStatuses: ["pending_confirmation"],
+        reason: `Vendor acceptance window expired after ${minutes} minutes`,
+        auditAction: "order.expire",
+        expiryMinutes: minutes,
+      });
+      if (order) expired += 1;
+    } catch (error) {
+      logger.error("order.expiry_failed", { orderId, errorCode: error.code });
+    }
+  }
+  return expired;
 }
 
 /** A vendor may move only their own order through the permitted shop lifecycle. */
@@ -166,6 +199,19 @@ async function transitionVendor(orderId, vendorId, actorId, transition) {
         [],
         "CONFLICT"
       );
+    }
+    if (transition === "accept" && await repo.hasExpired(orderId, env.orders.acceptanceExpiryMinutes, db)) {
+      throw new ApiError(409, "The vendor acceptance window has expired", [], "ORDER_EXPIRED");
+    }
+    if (transition === "ready") {
+      const items = await repo.orderItems(orderId, db);
+      const incomplete = items.filter((item) => item.packedQuantity !== item.quantity);
+      if (items.length === 0 || incomplete.length > 0) {
+        throw new ApiError(409, "Pack every item before marking the order ready",
+          incomplete.map((item) => ({
+            field: item.id, message: `Pack ${item.quantity} of ${item.productName} (${item.variantName})`,
+          })), "NOT_READY");
+      }
     }
 
     await repo.setStatus(orderId, rule.to, {}, db);
@@ -187,4 +233,40 @@ async function transitionVendor(orderId, vendorId, actorId, transition) {
   });
 }
 
-module.exports = { quote, place, cancel, transitionVendor, CANCELLABLE, VENDOR_TRANSITIONS };
+async function savePacking(orderId, itemId, vendorId, actorId, counts) {
+  return withTransaction(async (db) => {
+    const order = await repo.findOrder(orderId, db, { lock: true });
+    if (!order || order.vendorId !== vendorId) throw new ApiError(404, "Order not found");
+    if (order.status !== "preparing") {
+      throw new ApiError(409, "Start preparing the order before updating packing quantities", [], "CONFLICT");
+    }
+    const before = (await repo.orderItems(orderId, db)).find((item) => item.id === itemId);
+    if (!before) throw new ApiError(404, "Order item not found");
+    const violation = counts.pickedQuantity > before.quantity
+      ? { field: "pickedQuantity", message: "Picked quantity cannot exceed ordered quantity" }
+      : counts.packedQuantity > counts.pickedQuantity
+        ? { field: "packedQuantity", message: "Packed quantity cannot exceed picked quantity" }
+        : null;
+    if (violation) throw new ApiError(400, violation.message, [violation], "VALIDATION_ERROR");
+    if (counts.pickedQuantity === before.pickedQuantity && counts.packedQuantity === before.packedQuantity) return before;
+
+    await repo.saveItemPacking(itemId, counts, db);
+    const after = { ...before, ...counts };
+    await auditRepository.record(db, {
+      actorId, action: "order.item_packing", entityType: "order_item", entityId: itemId, before, after,
+    });
+    return after;
+  });
+}
+
+async function vendorPickupCode(orderId, vendorId) {
+  const stop = await deliveryRepository.findVendorPickup(orderId, vendorId);
+  if (!stop) throw new ApiError(404, "Order not found");
+  if (stop.orderStatus !== "ready_for_pickup" || stop.stopStatus !== "pending" ||
+      !["accepted", "picking_up"].includes(stop.taskStatus)) {
+    throw new ApiError(409, "The rider must accept the task and the pickup must be pending", [], "NOT_READY");
+  }
+  return { stopId: stop.id, pickupCode: deliveryOtp.pickupCodeFor(stop.id, stop.pickupNonce, stop.riderId) };
+}
+
+module.exports = { quote, place, cancel, expireUnacceptedOrders, transitionVendor, savePacking, vendorPickupCode, CANCELLABLE, VENDOR_TRANSITIONS };

@@ -1,7 +1,9 @@
 const { query } = require("../../config/db");
+const env = require("../../config/env");
+const { countStaleAssignments } = require("../delivery/delivery.repository");
 
 async function getDashboardStats() {
-  const [usersRes, categoriesRes, areasRes, storesRes, pendingRes, ordersRes] = await Promise.all([
+  const [usersRes, categoriesRes, areasRes, storesRes, pendingRes, ordersRes, staleAssignments] = await Promise.all([
     query(`
       SELECT
         COUNT(*) FILTER (WHERE role = 'customer')::int AS customers,
@@ -27,10 +29,15 @@ async function getDashboardStats() {
     `),
     query(`
       SELECT
-        COUNT(*) FILTER (WHERE status = 'pending_confirmation')::int AS pending,
-        COUNT(*) FILTER (WHERE status IN ('confirmed', 'preparing', 'ready_for_pickup', 'out_for_delivery'))::int AS active
-      FROM orders;
-    `),
+        COUNT(*) FILTER (WHERE o.status = 'pending_confirmation')::int AS pending,
+        COUNT(*) FILTER (WHERE o.status IN ('confirmed', 'preparing', 'ready_for_pickup', 'out_for_delivery'))::int AS active,
+        COUNT(*) FILTER (WHERE o.status = 'pending_confirmation' AND c.payment_method = 'cod'
+          AND c.payment_status = 'pending'
+          AND o.created_at <= statement_timestamp() - make_interval(mins => $1))::int AS overdue,
+        (SELECT COUNT(*)::int FROM delivery_exceptions WHERE resolved_at IS NULL) AS open_exceptions
+      FROM orders o JOIN checkouts c ON c.id = o.checkout_id;
+    `, [env.orders.acceptanceExpiryMinutes]),
+    countStaleAssignments(env.delivery.assignmentTimeoutMinutes),
   ]);
   const pending = pendingRes.rows[0] || {};
   const orderCounts = ordersRes.rows[0] || {};
@@ -52,6 +59,11 @@ async function getDashboardStats() {
     orders: orderCounts.pending || 0,
     pendingOrders: orderCounts.pending || 0,
     activeOrders: orderCounts.active || 0,
+    overdueOrders: orderCounts.overdue ?? 0,
+    orderAcceptanceWindowMinutes: env.orders.acceptanceExpiryMinutes,
+    staleAssignments,
+    assignmentRecoveryWindowMinutes: env.delivery.assignmentTimeoutMinutes,
+    openDeliveryExceptions: orderCounts.open_exceptions ?? 0,
   };
 }
 

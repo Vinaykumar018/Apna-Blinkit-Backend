@@ -428,7 +428,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/dashboard",
-        "description": "Counts, including `pendingVendors`, `pendingRiders`, `pendingStores` (waiting for an admin).\n\nRoles: super_admin.",
+        "description": "Work queue counts, including `overdueOrders`, `staleAssignments`, and `openDeliveryExceptions`. Includes the active order acceptance and assignment recovery windows in minutes.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -454,7 +454,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/delivery-partners",
-        "description": "`?status&serviceAreaId&isOnline&search&page&pageSize`.\n\nRoles: super_admin.",
+        "description": "`?status&serviceAreaId&isOnline&search&page&pageSize`. Rows include `activeDeliveryTasks` and `maxActiveDeliveryTasks`.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -544,7 +544,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/delivery-partners/:id",
-        "description": "One rider: town, vehicle, approval `status` and `isOnline`.\n\nRoles: super_admin.",
+        "description": "One rider: town, vehicle, approval `status`, `isOnline`, active task count and configured limit.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -843,7 +843,7 @@
           "Admin"
         ],
         "summary": "POST /api/v1/admin/delivery-tasks/:id/assign",
-        "description": "`{riderId, reason?}` assigns or reassigns an active, online rider from the checkout's service area. Reassignment requires a reason.\n\nRoles: super_admin.",
+        "description": "`{riderId, reason?}` assigns or reassigns an active, online rider from the checkout's service area. Reassignment requires a reason. Enforces `MAX_ACTIVE_DELIVERIES_PER_RIDER` (default 1) under a rider lock.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -894,6 +894,473 @@
             }
           }
         },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/delivery-tasks/{id}/exceptions/{exceptionId}/cod-collected": {
+      "put": {
+        "operationId": "putAdminDeliveryTasksByIdExceptionsByExceptionIdCodCollected",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "PUT /api/v1/admin/delivery-tasks/:id/exceptions/:exceptionId/cod-collected",
+        "description": "Records `{amountPaise, note}` separately for a COD exception at delivery or after a confirmed return. Zero records that nothing was collected. The same observation can be retried.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "exceptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "amountPaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 3
+                  }
+                },
+                "required": [
+                  "amountPaise",
+                  "note"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/delivery-tasks/{id}/exceptions/{exceptionId}/resume": {
+      "post": {
+        "operationId": "postAdminDeliveryTasksByIdExceptionsByExceptionIdResume",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "POST /api/v1/admin/delivery-tasks/:id/exceptions/:exceptionId/resume",
+        "description": "`{note}` (3–500 characters). An admin records why the rider may continue the existing task. Repeating the same resolution is safe.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "exceptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 3
+                  }
+                },
+                "required": [
+                  "note"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/delivery-tasks/{id}/exceptions/{exceptionId}/return": {
+      "get": {
+        "operationId": "getAdminDeliveryTasksByIdExceptionsByExceptionIdReturn",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/delivery-tasks/:id/exceptions/:exceptionId/return",
+        "description": "Returns picked items, the physical inspection if confirmed, and the separate COD observation if recorded.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "exceptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putAdminDeliveryTasksByIdExceptionsByExceptionIdReturn",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "PUT /api/v1/admin/delivery-tasks/:id/exceptions/:exceptionId/return",
+        "description": "Confirms a physical return after inspection. Send `{note, items: [{orderItemId, sellableQuantity, damagedQuantity, missingQuantity}]}`. Include each picked item once, with quantities that add up to the ordered amount. Repeat the same payload to retry safely.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "exceptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 3
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "orderItemId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "sellableQuantity": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        },
+                        "damagedQuantity": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        },
+                        "missingQuantity": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        }
+                      },
+                      "required": [
+                        "orderItemId",
+                        "sellableQuantity",
+                        "damagedQuantity",
+                        "missingQuantity"
+                      ]
+                    },
+                    "maxItems": 1000
+                  }
+                },
+                "required": [
+                  "note",
+                  "items"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/delivery-tasks/{id}/recover-assignment": {
+      "post": {
+        "operationId": "postAdminDeliveryTasksByIdRecoverAssignment",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "POST /api/v1/admin/delivery-tasks/:id/recover-assignment",
+        "description": "`{reason}` releases an assignment only after the configured timeout, while still `assigned`, not accepted, and with no picked-up items. The task returns to `unassigned`; assignment history and the audit log record the previous rider and reason.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 3
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/delivery-tasks/exceptions": {
+      "get": {
+        "operationId": "getAdminDeliveryTasksExceptions",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/delivery-tasks/exceptions",
+        "description": "Exception queue. Filters are `status=open|resolved` (default open), `taskId`, `page`, and `pageSize`. Rows include the task and checkout references, reported and resolved times, actors, and notes.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "resolved"
+              ],
+              "default": "open"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/delivery-tasks/recovery": {
+      "get": {
+        "operationId": "getAdminDeliveryTasksRecovery",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/delivery-tasks/recovery",
+        "description": "Lists tasks assigned but unaccepted for `DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES` (default 5), with no picked-up stop. `meta.timeoutMinutes` reports the active window.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
         "responses": {
           "2XX": {
             "$ref": "#/components/responses/Success"
@@ -1422,6 +1889,32 @@
         }
       }
     },
+    "/api/v1/admin/notifications/summary": {
+      "get": {
+        "operationId": "getAdminNotificationsSummary",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/notifications/summary",
+        "description": "Push provider, current queued and awaiting receipt counts, and counts of provider accepted, failed and skipped deliveries over the last 24 hours.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders": {
       "get": {
         "operationId": "getAdminOrders",
@@ -1580,7 +2073,7 @@
           "Admin"
         ],
         "summary": "POST /api/v1/admin/orders/:id/cancel",
-        "description": "`{reason}` (3–500 characters). Only before the rider picks it up (`pending_confirmation`, `confirmed`, `preparing`, `ready_for_pickup`), otherwise 409. Gives back held stock (`reservation_release`), leaves the other shops' orders as they are, and is audited (`order.cancel`). Refunds follow D-018.\n\nRoles: super_admin.",
+        "description": "`{reason}` (3–500 characters). Only before that shop's pickup, otherwise 409. Gives back held stock, cancels its stop, recalculates the checkout amount, and records an audit entry. Other shops continue. Refunds follow D-018.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -5916,7 +6409,7 @@
           "Customer"
         ],
         "summary": "GET /api/v1/customer/orders",
-        "description": "Own checkouts, newest first, each with a short `orders` list.\n\nRoles: customer.",
+        "description": "Own checkouts, newest first, each with current totals and a short `orders` list.\n\nRoles: customer.",
         "x-roles": [
           "customer"
         ],
@@ -5966,7 +6459,7 @@
           "Customer"
         ],
         "summary": "GET /api/v1/customer/orders/:id",
-        "description": "One own checkout with its orders and items, plus `delivery: {status, riderName, deliveredAt, otp}` (`otp` is the code to give the rider; `null` once the delivery ends). Someone else's is 404.\n\nRoles: customer.",
+        "description": "Own checkout with the original quote, current totals, store orders and items, and `delivery: {status, riderName, deliveredAt, otp}`. Give the code to the rider at the door. It is `null` after delivery or cancellation. Someone else's checkout is 404.\n\nRoles: customer.",
         "x-roles": [
           "customer"
         ],
@@ -6003,7 +6496,7 @@
           "Rider"
         ],
         "summary": "GET /api/v1/delivery/assigned",
-        "description": "Placeholder until Phase 6.\n\nRoles: delivery_partner.",
+        "description": "Lists tasks assigned to the signed-in rider. See Delivery and dispatch for filters and actions.\n\nRoles: delivery_partner.",
         "x-roles": [
           "delivery_partner"
         ],
@@ -6134,7 +6627,7 @@
           "Rider"
         ],
         "summary": "POST /api/v1/delivery/tasks/:id/accept",
-        "description": "Accepts an assigned task.\n\nRoles: delivery_partner.",
+        "description": "Accepts an assigned task if the rider account is active and the rider is within the configured active-task limit.\n\nRoles: delivery_partner.",
         "x-roles": [
           "delivery_partner"
         ],
@@ -6222,6 +6715,87 @@
         }
       }
     },
+    "/api/v1/delivery/tasks/{id}/exceptions": {
+      "post": {
+        "operationId": "postDeliveryTasksByIdExceptions",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "POST /api/v1/delivery/tasks/:id/exceptions",
+        "description": "`{clientReportId, reason, notes?}`. The assigned rider can report an issue after accepting a task. First submission is 201. Retry with the same UUID and body for HTTP 200 and the original report.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "clientReportId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "customer_unreachable",
+                      "incorrect_address",
+                      "customer_refused",
+                      "rider_vehicle_issue",
+                      "store_handover_delay",
+                      "product_damaged",
+                      "payment_discrepancy"
+                    ]
+                  },
+                  "notes": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "clientReportId",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/delivery/tasks/{id}/reject": {
       "post": {
         "operationId": "postDeliveryTasksByIdReject",
@@ -6287,7 +6861,7 @@
           "Rider"
         ],
         "summary": "POST /api/v1/delivery/tasks/:id/stops/:stopId/pickup",
-        "description": "Confirms one shop pickup. After the final stop, every store order moves to `out_for_delivery` in one transaction. Duplicate stop confirmation is 409.\n\nRoles: delivery_partner.",
+        "description": "`{pickupCode}` confirms one shop pickup with the six-digit code from its vendor. Wrong codes return 400 `INVALID_PICKUP_CODE`. Repeated wrong codes lock this stop and return 429. A cancelled stop or duplicate pickup returns 409. Verified stops show `pickupVerifiedAt`. Once the rider collects all remaining stops, their orders move to `out_for_delivery`.\n\nRoles: delivery_partner.",
         "x-roles": [
           "delivery_partner"
         ],
@@ -6308,6 +6882,165 @@
           },
           {
             "name": "stopId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "pickupCode": {
+                    "type": "string",
+                    "maxLength": 6,
+                    "minLength": 6,
+                    "pattern": "^\\d{6}$"
+                  }
+                },
+                "required": [
+                  "pickupCode"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "getNotifications",
+        "tags": [
+          "Public"
+        ],
+        "summary": "GET /api/v1/notifications",
+        "description": "Signed-in vendor or rider inbox, newest first. Supports `page` and `pageSize`. Rows contain `id`, `kind`, `entityId`, and `createdAt`.\n\nRoles: vendor, delivery_partner.",
+        "x-roles": [
+          "vendor",
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/devices": {
+      "put": {
+        "operationId": "putNotificationsDevices",
+        "tags": [
+          "Public"
+        ],
+        "summary": "PUT /api/v1/notifications/devices",
+        "description": "Register an Expo token for the current vendor or rider session with `{token}`. Saves or rebinds the token and returns only the device `id`.\n\nRoles: vendor, delivery_partner.",
+        "x-roles": [
+          "vendor",
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^(?:Expo|Exponent)PushToken\\[[A-Za-z0-9_-]+\\]$"
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/devices/{id}": {
+      "delete": {
+        "operationId": "deleteNotificationsDevicesById",
+        "tags": [
+          "Public"
+        ],
+        "summary": "DELETE /api/v1/notifications/devices/:id",
+        "description": "Disable push for this device in the current session. Safe to repeat.\n\nRoles: vendor, delivery_partner.",
+        "x-roles": [
+          "vendor",
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
@@ -7045,7 +7778,7 @@
           "Vendor"
         ],
         "summary": "GET /api/v1/vendor/orders/:id",
-        "description": "One own-store order with items, checkout address/totals and status history. Another vendor's order is 404.\n\nRoles: vendor.",
+        "description": "One own-store order with item quantities (`quantity`, `pickedQuantity`, `packedQuantity`), checkout address/totals, and status history. Another vendor's order is 404.\n\nRoles: vendor.",
         "x-roles": [
           "vendor"
         ],
@@ -7082,7 +7815,117 @@
           "Vendor"
         ],
         "summary": "POST /api/v1/vendor/orders/:id/accept",
-        "description": "Moves `pending_confirmation` to `confirmed`; duplicate or out-of-order transitions are 409.\n\nRoles: vendor.",
+        "description": "Moves `pending_confirmation` to `confirmed` within the acceptance window. An overdue order awaiting the expiry scan returns 409 `ORDER_EXPIRED`.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/orders/{id}/items/{itemId}/packing": {
+      "put": {
+        "operationId": "putVendorOrdersByIdItemsByItemIdPacking",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "PUT /api/v1/vendor/orders/:id/items/:itemId/packing",
+        "description": "While preparing, saves `{pickedQuantity, packedQuantity}` for one order item and returns the updated line. Counts must be whole numbers with `0 ≤ packedQuantity ≤ pickedQuantity ≤ quantity`. Send the same counts again to retry safely.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "pickedQuantity": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  "packedQuantity": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                  }
+                },
+                "required": [
+                  "pickedQuantity",
+                  "packedQuantity"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/orders/{id}/pickup-code": {
+      "get": {
+        "operationId": "getVendorOrdersByIdPickupCode",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/orders/:id/pickup-code",
+        "description": "Returns `{stopId, pickupCode}` for the vendor's own ready order once the assigned rider accepts and the stop is still pending. Show the six-digit code to the rider at the handover.\n\nRoles: vendor.",
         "x-roles": [
           "vendor"
         ],
@@ -7156,7 +7999,7 @@
           "Vendor"
         ],
         "summary": "POST /api/v1/vendor/orders/:id/ready",
-        "description": "Moves `preparing` to `ready_for_pickup`.\n\nRoles: vendor.",
+        "description": "Moves `preparing` to `ready_for_pickup` once all ordered quantities are packed. Otherwise returns 409 `NOT_READY` with the incomplete order item IDs in `fields[].field`.\n\nRoles: vendor.",
         "x-roles": [
           "vendor"
         ],
@@ -7193,7 +8036,7 @@
           "Vendor"
         ],
         "summary": "POST /api/v1/vendor/orders/:id/reject",
-        "description": "`{reason}` (3–500 characters). Only while `pending_confirmation`; cancels only this store order and releases its held stock.\n\nRoles: vendor.",
+        "description": "`{reason}` (3–500 characters). Only while `pending_confirmation`; cancels this store order and its pickup stop, releases held stock, and recalculates the checkout amount.\n\nRoles: vendor.",
         "x-roles": [
           "vendor"
         ],
