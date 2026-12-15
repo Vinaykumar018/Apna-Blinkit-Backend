@@ -15,6 +15,10 @@ const TASK_STATUSES = [
   "failed",
   "cancelled",
 ];
+const EXCEPTION_REASONS = [
+  "customer_unreachable", "incorrect_address", "customer_refused", "rider_vehicle_issue",
+  "store_handover_delay", "product_damaged", "payment_discrepancy",
+];
 
 const router = express.Router();
 router.get("/health", controller.health);
@@ -48,6 +52,7 @@ router.post(
   requireRoles("delivery_partner"),
   idParam("id"),
   idParam("stopId"),
+  body({ pickupCode: { type: "string", required: true, min: 6, max: 6, pattern: /^\d{6}$/ } }),
   controller.pickup
 );
 router.post(
@@ -56,6 +61,17 @@ router.post(
   idParam("id"),
   body({ otp: { type: "string", required: true, min: 4, max: 6 } }),
   controller.deliver
+);
+router.post(
+  "/tasks/:id/exceptions",
+  requireRoles("delivery_partner"),
+  idParam("id"),
+  body({
+    clientReportId: { type: "uuid", required: true },
+    reason: { type: "enum", values: EXCEPTION_REASONS, required: true },
+    notes: { type: "string", nullable: true, max: 500 },
+  }),
+  controller.reportException
 );
 
 const adminRouter = express.Router();
@@ -68,7 +84,69 @@ adminRouter.get(
   }),
   controller.list
 );
+adminRouter.get(
+  "/exceptions",
+  query({
+    status: { type: "enum", values: ["open", "resolved"], default: "open" },
+    taskId: { type: "uuid" },
+    ...pagination,
+  }),
+  controller.listExceptions
+);
+adminRouter.get(
+  "/recovery",
+  query({ ...pagination }),
+  controller.listRecoverableAssignments
+);
 adminRouter.get("/:id", idParam("id"), controller.getById);
+adminRouter.post(
+  "/:id/recover-assignment",
+  idParam("id"),
+  body({ reason: { type: "string", required: true, min: 3, max: 500 } }),
+  controller.recoverAssignment
+);
+adminRouter.post(
+  "/:id/exceptions/:exceptionId/resume",
+  idParam("id"),
+  idParam("exceptionId"),
+  body({ note: { type: "string", required: true, min: 3, max: 500 } }),
+  controller.resumeException
+);
+adminRouter.get(
+  "/:id/exceptions/:exceptionId/return",
+  idParam("id"),
+  idParam("exceptionId"),
+  controller.getReturn
+);
+const returnQuantity = { type: "number", integer: true, min: 0, max: 1000, required: true };
+adminRouter.put(
+  "/:id/exceptions/:exceptionId/return",
+  idParam("id"),
+  idParam("exceptionId"),
+  body({
+    note: { type: "string", required: true, min: 3, max: 500 },
+    items: {
+      type: "array", required: true, maxItems: 1000,
+      items: { type: "object", fields: {
+        orderItemId: { type: "uuid", required: true },
+        sellableQuantity: returnQuantity,
+        damagedQuantity: returnQuantity,
+        missingQuantity: returnQuantity,
+      } },
+    },
+  }),
+  controller.confirmReturn
+);
+adminRouter.put(
+  "/:id/exceptions/:exceptionId/cod-collected",
+  idParam("id"),
+  idParam("exceptionId"),
+  body({
+    amountPaise: { type: "number", integer: true, min: 0, max: 2147483647, required: true },
+    note: { type: "string", required: true, min: 3, max: 500 },
+  }),
+  controller.recordCod
+);
 adminRouter.post(
   "/:id/assign",
   idParam("id"),

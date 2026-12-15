@@ -64,6 +64,17 @@ vendorRouter.get(
   controller.listVendor
 );
 vendorRouter.get("/:id", idParam("id"), controller.getVendorOrder);
+vendorRouter.put(
+  "/:id/items/:itemId/packing",
+  idParam("id"),
+  idParam("itemId"),
+  body({
+    pickedQuantity: { type: "number", integer: true, required: true, min: 0, max: 1000 },
+    packedQuantity: { type: "number", integer: true, required: true, min: 0, max: 1000 },
+  }),
+  controller.savePacking
+);
+vendorRouter.get("/:id/pickup-code", idParam("id"), controller.getPickupCode);
 vendorRouter.post(
   "/:id/reject",
   idParam("id"),

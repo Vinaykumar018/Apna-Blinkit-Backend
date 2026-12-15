@@ -17,6 +17,7 @@ const { requireRoles } = require("../middlewares/auth.middleware");
 const cartRouter = require("./cart/cart.router");
 const order = require("./order/order.router");
 const deliveryRouter = require("./delivery/delivery.router");
+const notifications = require("./notification/notification.router");
 
 const router = express.Router();
 const superAdmin = requireRoles("super_admin");
@@ -30,6 +31,7 @@ function superAdminOnly(inner) {
 }
 
 router.use("/auth", authRouter);
+router.use("/notifications", notifications);
 
 // Super Admin operations. Every route under these is checked here once.
 router.use("/admin/service-areas", superAdminOnly(serviceArea.adminRouter));

@@ -54,4 +54,15 @@ function matches(checkoutId, material, code) {
   return given.length === wanted.length && crypto.timingSafeEqual(given, wanted);
 }
 
-module.exports = { isEnabled, createForCheckout, codeFor, proofMethod, matches };
+/** The handover code is scoped to a pickup stop and its assigned rider. */
+function pickupCodeFor(stopId, nonce, riderId) {
+  const value = digest("pickup-code:v1", stopId, nonce, riderId).readUInt32BE(0) % 1_000_000;
+  return String(value).padStart(6, "0");
+}
+
+function matchesPickupCode(stopId, nonce, riderId, code) {
+  if (typeof code !== "string" || !/^\d{6}$/.test(code)) return false;
+  return crypto.timingSafeEqual(Buffer.from(pickupCodeFor(stopId, nonce, riderId)), Buffer.from(code));
+}
+
+module.exports = { isEnabled, createForCheckout, codeFor, proofMethod, matches, pickupCodeFor, matchesPickupCode };

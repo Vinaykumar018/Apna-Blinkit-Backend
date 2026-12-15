@@ -122,6 +122,28 @@ async function setStatus(orderId, status, { cancelReason = null } = {}, db) {
   ]);
 }
 
+const EXPIRABLE = `o.status = 'pending_confirmation' AND ck.payment_method = 'cod'
+  AND ck.payment_status = 'pending' AND o.created_at <= statement_timestamp() - make_interval(mins => $1)`;
+
+async function expiredPendingOrders(minutes, limit) {
+  const result = await query(
+    `SELECT o.id FROM orders o JOIN checkouts ck ON ck.id = o.checkout_id WHERE ${EXPIRABLE}
+     ORDER BY o.created_at, o.id LIMIT $2;`,
+    [minutes, limit]
+  );
+  return result.rows.map((row) => row.id);
+}
+
+async function hasExpired(orderId, minutes, db) {
+  const result = await db.query(
+    `SELECT EXISTS (
+      SELECT 1 FROM orders o JOIN checkouts ck ON ck.id = o.checkout_id WHERE ${EXPIRABLE} AND o.id = $2
+    ) AS expired;`,
+    [minutes, orderId]
+  );
+  return result.rows[0].expired;
+}
+
 // ---------------------------------------------------------------- reads
 
 const ORDER_SELECT = `
@@ -146,11 +168,17 @@ async function findOrder(id, db = defaultDb, { lock = false } = {}) {
 async function orderItems(orderId, db = defaultDb) {
   const result = await db.query(
     `SELECT id, listing_id, variant_id, product_name, variant_name, sku, unit_price_paise, mrp_paise,
-            quantity, line_total_paise, stock_held
+            quantity, picked_quantity, packed_quantity, line_total_paise, stock_held
      FROM order_items WHERE order_id = $1 ORDER BY product_name, variant_name;`,
     [orderId]
   );
   return result.rows.map(toCamel);
+}
+
+async function saveItemPacking(itemId, { pickedQuantity, packedQuantity }, db) {
+  await db.query("UPDATE order_items SET picked_quantity = $2, packed_quantity = $3 WHERE id = $1;", [
+    itemId, pickedQuantity, packedQuantity,
+  ]);
 }
 
 async function orderHistory(orderId, db = defaultDb) {
@@ -170,8 +198,10 @@ async function findCheckout(id, db = defaultDb) {
              ck.address_line, ck.landmark, ck.latitude::float8 AS latitude, ck.longitude::float8 AS longitude,
              ck.zone_id, z.name AS zone_name,
              ck.items_total_paise, ck.delivery_fee_paise, ck.total_paise,
+             totals.current_items_total_paise, totals.current_delivery_fee_paise, totals.current_total_paise,
              ck.payment_method, ck.payment_status, ck.created_at
       FROM checkouts ck JOIN zones z ON z.id = ck.zone_id
+      JOIN checkout_current_totals totals ON totals.checkout_id = ck.id
       WHERE ck.id = $1;
     `,
     [id]
@@ -191,14 +221,16 @@ async function listCheckouts(customerId, { page, pageSize }) {
   const rows = await query(
     `
       SELECT ck.id, ck.checkout_number, ck.items_total_paise, ck.delivery_fee_paise, ck.total_paise,
+             totals.current_items_total_paise, totals.current_delivery_fee_paise, totals.current_total_paise,
              ck.payment_method, ck.payment_status, ck.created_at,
              json_agg(json_build_object(
                'id', o.id, 'orderNumber', o.order_number, 'storeName', o.store_name,
                'status', o.status, 'itemsTotalPaise', o.items_total_paise
              ) ORDER BY o.store_name) AS orders
       FROM checkouts ck JOIN orders o ON o.checkout_id = ck.id
+      JOIN checkout_current_totals totals ON totals.checkout_id = ck.id
       WHERE ck.customer_id = $1
-      GROUP BY ck.id
+      GROUP BY ck.id, totals.current_items_total_paise, totals.current_delivery_fee_paise, totals.current_total_paise
       ORDER BY ck.created_at DESC
       LIMIT $2 OFFSET $3;
     `,
@@ -249,8 +281,11 @@ module.exports = {
   lockHeldReservations,
   closeReservation,
   setStatus,
+  expiredPendingOrders,
+  hasExpired,
   findOrder,
   orderItems,
+  saveItemPacking,
   orderHistory,
   findCheckout,
   checkoutOrders,

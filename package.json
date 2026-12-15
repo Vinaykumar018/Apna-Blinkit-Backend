@@ -13,7 +13,9 @@
     "storage:verify": "node scripts/verify-storage.js",
     "test": "node --test",
     "test:db": "node --test --test-concurrency=1 \"test/*.db.test.js\"",
-    "openapi": "node scripts/generate-openapi.js"
+    "openapi": "node scripts/generate-openapi.js",
+    "postman": "node scripts/generate-postman.js",
+    "postman:check": "node scripts/generate-postman.js --check"
   },
   "keywords": [],
   "author": "",

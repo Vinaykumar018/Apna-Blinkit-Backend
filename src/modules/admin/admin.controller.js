@@ -4,6 +4,8 @@ const { signInWithPassword } = require("../auth/auth.controller");
 const { sanitizeUser } = require("../auth/auth.modal");
 const authRepository = require("../auth/auth.repository");
 const adminRepository = require("./admin.repository");
+const notifications = require("../notification/notification.repository");
+const env = require("../../config/env");
 
 function health(req, res) {
   return sendSuccess(res, { message: "Admin module is ready" });
@@ -38,4 +40,12 @@ async function getDashboard(req, res) {
   });
 }
 
-module.exports = { health, login, me, getDashboard };
+async function getNotificationSummary(req, res) {
+  const stats = await notifications.getSummary();
+  return sendSuccess(res, {
+    message: "Push notification summary fetched",
+    data: { provider: env.push.provider, ...stats },
+  });
+}
+
+module.exports = { health, login, me, getDashboard, getNotificationSummary };

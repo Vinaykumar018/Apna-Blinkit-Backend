@@ -1,5 +1,6 @@
 const { query } = require("../../config/db");
 const { toCamel, likePattern } = require("../../utils/rows");
+const env = require("../../config/env");
 
 const defaultDb = { query };
 
@@ -7,7 +8,10 @@ const defaultDb = { query };
 const RIDER_SELECT = `
   SELECT dp.user_id AS id, u.name, u.phone, u.email, u.is_active AS user_is_active,
          u.last_login_at, dp.service_area_id, sa.name AS service_area_name,
-         dp.vehicle_type, dp.vehicle_number, dp.status, dp.is_online, dp.created_at, dp.updated_at
+         dp.vehicle_type, dp.vehicle_number, dp.status, dp.is_online, dp.created_at, dp.updated_at,
+         (SELECT COUNT(*)::int FROM delivery_tasks dt WHERE dt.rider_id = dp.user_id
+           AND dt.status IN ('assigned', 'accepted', 'picking_up', 'out_for_delivery')) AS active_delivery_tasks,
+         ${env.delivery.maxActiveTasksPerRider}::int AS max_active_delivery_tasks
   FROM delivery_partners dp
   JOIN users u ON u.id = dp.user_id
   JOIN service_areas sa ON sa.id = dp.service_area_id

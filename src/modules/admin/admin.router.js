@@ -13,6 +13,12 @@ router.get("/health", adminController.health);
 router.post("/login", authLimiter, validateAdminLogin, adminController.login);
 router.get("/me", authenticate, authorizeRoles("super_admin"), adminController.me);
 router.get(
+  "/notifications/summary",
+  authenticate,
+  authorizeRoles("super_admin"),
+  adminController.getNotificationSummary
+);
+router.get(
   "/dashboard",
   authenticate,
   authorizeRoles("super_admin"),

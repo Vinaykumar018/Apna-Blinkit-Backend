@@ -19,7 +19,7 @@ async function checkoutDetail(checkoutId) {
   const delivery = task && {
     status: task.status,
     riderName: task.riderName,
-    deliveredAt: task.completedAt,
+    deliveredAt: task.status === "delivered" ? task.completedAt : null,
     otp: OTP_HIDDEN_STATUSES.includes(task.status)
       ? null
       : deliveryOtp.codeFor(checkoutId, await deliveryRepository.findOtpMaterial(task.id)),
@@ -114,6 +114,19 @@ async function transitionVendor(req, res) {
   return sendSuccess(res, { message: messages[req.params.transition], data: order });
 }
 
+async function savePacking(req, res) {
+  const vendor = await currentVendor(req);
+  const data = await service.savePacking(req.params.id, req.params.itemId, vendor.id, req.user.id, req.body);
+  return sendSuccess(res, { message: "Packing quantities saved", data });
+}
+
+async function getPickupCode(req, res) {
+  const vendor = await currentVendor(req);
+  const data = await service.vendorPickupCode(req.params.id, vendor.id);
+  res.set("Cache-Control", "no-store");
+  return sendSuccess(res, { message: "Pickup code fetched", data });
+}
+
 async function rejectVendor(req, res) {
   const vendor = await currentVendor(req);
   const order = await service.cancel(req.params.id, {
@@ -137,5 +150,7 @@ module.exports = {
   listVendor,
   getVendorOrder,
   transitionVendor,
+  savePacking,
+  getPickupCode,
   rejectVendor,
 };

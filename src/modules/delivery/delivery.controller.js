@@ -2,7 +2,9 @@ const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
 const { pageMeta } = require("../../utils/rows");
 const repo = require("./delivery.repository");
+const exceptions = require("./delivery-exception.repository");
 const service = require("./delivery.service");
+const returns = require("./delivery-return.service");
 
 function health(req, res) {
   return sendSuccess(res, { message: "Delivery module is ready" });
@@ -52,7 +54,7 @@ async function reject(req, res) {
 }
 
 async function pickup(req, res) {
-  const task = await service.pickup(req.params.id, req.params.stopId, req.user.id);
+  const task = await service.pickup(req.params.id, req.params.stopId, req.user.id, req.body.pickupCode);
   return sendSuccess(res, { message: "Pickup confirmed", data: task });
 }
 
@@ -61,4 +63,58 @@ async function deliver(req, res) {
   return sendSuccess(res, { message: "Delivered", data: task });
 }
 
-module.exports = { health, list, getById, assign, listAssigned, accept, reject, pickup, deliver };
+async function reportException(req, res) {
+  const { exception, replayed } = await service.reportException(req.params.id, req.user.id, req.body);
+  return sendSuccess(res, {
+    statusCode: replayed ? 200 : 201,
+    message: replayed ? "Delivery exception already reported" : "Delivery exception reported",
+    data: exception,
+  });
+}
+
+async function listExceptions(req, res) {
+  const { items, total } = await exceptions.list(req.validQuery);
+  return sendSuccess(res, {
+    message: "Delivery exceptions fetched", data: items, meta: pageMeta(req.validQuery, total),
+  });
+}
+
+async function listRecoverableAssignments(req, res) {
+  const { items, total, timeoutMinutes } = await service.listRecoverableAssignments(req.validQuery);
+  return sendSuccess(res, {
+    message: "Recoverable assignments fetched",
+    data: items,
+    meta: { ...pageMeta(req.validQuery, total), timeoutMinutes },
+  });
+}
+
+async function recoverAssignment(req, res) {
+  const data = await service.recoverAssignment(req.params.id, req.user.id, req.body.reason);
+  return sendSuccess(res, { message: "Delivery assignment recovered", data });
+}
+
+async function resumeException(req, res) {
+  const data = await service.resumeException(req.params.id, req.params.exceptionId, req.user.id, req.body.note);
+  return sendSuccess(res, { message: "Delivery resumed", data });
+}
+
+async function getReturn(req, res) {
+  const data = await returns.getReturn(req.params.id, req.params.exceptionId);
+  return sendSuccess(res, { message: "Delivery return fetched", data });
+}
+
+async function confirmReturn(req, res) {
+  const data = await returns.confirmReturn(req.params.id, req.params.exceptionId, req.user.id, req.body);
+  return sendSuccess(res, { message: "Delivery return confirmed", data });
+}
+
+async function recordCod(req, res) {
+  const data = await returns.recordCod(req.params.id, req.params.exceptionId, req.user.id, req.body);
+  return sendSuccess(res, { message: "COD observation recorded", data });
+}
+
+module.exports = {
+  health, list, getById, assign, listAssigned, accept, reject, pickup, deliver,
+  reportException, listExceptions, resumeException, getReturn, confirmReturn, recordCod,
+  listRecoverableAssignments, recoverAssignment,
+};
