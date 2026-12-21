@@ -1915,6 +1915,91 @@
         }
       }
     },
+    "/api/v1/admin/offers": {
+      "get": {
+        "operationId": "getAdminOffers",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/offers",
+        "description": "Lists store and promotional offers across stores; `?storeId&isActive&search&page&pageSize`.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "upcoming",
+                "expired",
+                "paused"
+              ]
+            }
+          },
+          {
+            "name": "appliesTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all_products",
+                "selected_products"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders": {
       "get": {
         "operationId": "getAdminOrders",
@@ -5156,6 +5241,53 @@
         }
       }
     },
+    "/api/v1/auth/me/preferences": {
+      "patch": {
+        "operationId": "patchAuthMePreferences",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "PATCH /api/v1/auth/me/preferences",
+        "description": "Access: signed in. `{preferredLanguage?}`. Updates UI preferences for the signed-in user.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "preferredLanguage": {
+                    "type": "string",
+                    "enum": [
+                      "English",
+                      "हिन्दी"
+                    ]
+                  },
+                  "notificationsEnabled": {
+                    "type": "boolean"
+                  }
+                },
+                "minProperties": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/auth/otp/login": {
       "post": {
         "operationId": "postAuthOtpLogin",
@@ -5240,6 +5372,14 @@
                     "enum": [
                       "login",
                       "password_reset"
+                    ]
+                  },
+                  "app": {
+                    "type": "string",
+                    "enum": [
+                      "customer",
+                      "vendor",
+                      "rider"
                     ]
                   }
                 },
@@ -5673,6 +5813,10 @@
                     "minLength": 8,
                     "description": "At most 72 bytes."
                   },
+                  "onboardingToken": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
                   "businessName": {
                     "type": "string",
                     "maxLength": 160
@@ -5688,12 +5832,98 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "categoryName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "addressLine": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "locationCoords": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "storePhotoKeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "maxItems": 5
+                  },
+                  "aadhaarDocKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "businessProofDocKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bankAccountNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^\\d{9,18}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ifscCode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^[A-Z]{4}0[A-Z0-9]{6}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "name",
                   "phone",
-                  "password",
                   "businessName"
                 ]
               }
@@ -5757,6 +5987,267 @@
             }
           }
         ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/vendor/onboarding": {
+      "put": {
+        "operationId": "putAuthVendorOnboarding",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "PUT /api/v1/auth/vendor/onboarding",
+        "description": "Access: onboarding token. Resubmits corrected store, document, and bank details after rejection.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "businessName": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "categoryName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "addressLine": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "locationCoords": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "storePhotoKeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "maxItems": 5
+                  },
+                  "aadhaarDocKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "businessProofDocKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bankAccountNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^\\d{9,18}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ifscCode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^[A-Z]{4}0[A-Z0-9]{6}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "gstin": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^\\d{2}[A-Z]{5}\\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "businessName"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/vendor/onboarding/session": {
+      "post": {
+        "operationId": "postAuthVendorOnboardingSession",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "POST /api/v1/auth/vendor/onboarding/session",
+        "description": "Access: onboarding token. Claims `{accessToken, refreshToken}` once a vendor onboarding application is approved.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/vendor/onboarding/status": {
+      "get": {
+        "operationId": "getAuthVendorOnboardingStatus",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "GET /api/v1/auth/vendor/onboarding/status",
+        "description": "Access: onboarding token. Live vendor approval/rejection status and store details for waiting screens.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/vendor/onboarding/uploads": {
+      "post": {
+        "operationId": "postAuthVendorOnboardingUploads",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "POST /api/v1/auth/vendor/onboarding/uploads",
+        "description": "Access: onboarding token. Raw image/PDF upload (`?kind=store_photo|aadhaar|business_proof`) during vendor registration/resubmission.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "store_photo",
+                "aadhaar",
+                "business_proof"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image file as the raw body, at most IMAGE_MAX_BYTES (default 5 MB). The type is checked from the file's content.",
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/jpeg"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/png"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/webp"
+              }
+            },
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "application/pdf"
+              }
+            }
+          }
+        },
         "responses": {
           "2XX": {
             "$ref": "#/components/responses/Success"
@@ -6973,6 +7464,44 @@
         }
       }
     },
+    "/api/v1/notifications/{id}/read": {
+      "patch": {
+        "operationId": "patchNotificationsByIdRead",
+        "tags": [
+          "Public"
+        ],
+        "summary": "PATCH /api/v1/notifications/:id/read",
+        "description": "Marks one inbox notification as read for the current user.\n\nRoles: vendor, delivery_partner.",
+        "x-roles": [
+          "vendor",
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/notifications/devices": {
       "put": {
         "operationId": "putNotificationsDevices",
@@ -7047,6 +7576,33 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "operationId": "postNotificationsReadAll",
+        "tags": [
+          "Public"
+        ],
+        "summary": "POST /api/v1/notifications/read-all",
+        "description": "Marks all inbox notifications as read for the current user.\n\nRoles: vendor, delivery_partner.",
+        "x-roles": [
+          "vendor",
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "responses": {
@@ -7274,6 +7830,228 @@
         }
       }
     },
+    "/api/v1/vendor/bank-account": {
+      "get": {
+        "operationId": "getVendorBankAccount",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/bank-account",
+        "description": "Returns the vendor's saved payout bank account and GSTIN details.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putVendorBankAccount",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "PUT /api/v1/vendor/bank-account",
+        "description": "Saves or updates the vendor's payout bank account details.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "holderName": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "bankName": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "accountNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^\\d{9,18}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ifscCode": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[A-Z]{4}0[A-Z0-9]{6}$"
+                  }
+                },
+                "required": [
+                  "holderName",
+                  "bankName",
+                  "ifscCode"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/catalog/variants": {
+      "get": {
+        "operationId": "getVendorCatalogVariants",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/catalog/variants",
+        "description": "Searches active master catalog variants available for adding store listings.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "unlistedOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/earnings": {
+      "get": {
+        "operationId": "getVendorEarnings",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/earnings",
+        "description": "Returns vendor earnings summary across periods.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "today",
+                "week",
+                "month"
+              ],
+              "default": "today"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/vendor/listings": {
       "get": {
         "operationId": "getVendorListings",
@@ -7488,6 +8266,146 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      },
+      "delete": {
+        "operationId": "deleteVendorListingsById",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "DELETE /api/v1/vendor/listings/:id",
+        "description": "Deletes or deactivates an own store listing.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/listings/{id}/images": {
+      "post": {
+        "operationId": "postVendorListingsByIdImages",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "POST /api/v1/vendor/listings/:id/images",
+        "description": "Uploads an image for an own store listing.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image file as the raw body, at most IMAGE_MAX_BYTES (default 5 MB). The type is checked from the file's content.",
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/jpeg"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/png"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/webp"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteVendorListingsByIdImages",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "DELETE /api/v1/vendor/listings/:id/images",
+        "description": "Removes an image from an own store listing.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/api/v1/vendor/listings/{id}/stock-movements": {
@@ -7642,6 +8560,322 @@
                   "type",
                   "quantity",
                   "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/offers": {
+      "get": {
+        "operationId": "getVendorOffers",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/offers",
+        "description": "Lists promotional offers across the vendor's own stores.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "upcoming",
+                "expired",
+                "paused"
+              ]
+            }
+          },
+          {
+            "name": "appliesTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all_products",
+                "selected_products"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/offers/{id}": {
+      "get": {
+        "operationId": "getVendorOffersById",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/offers/:id",
+        "description": "Returns details for one own-store promotional offer.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchVendorOffersById",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "PATCH /api/v1/vendor/offers/:id",
+        "description": "Updates an own-store promotional offer.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "discountType": {
+                    "type": "string",
+                    "enum": [
+                      "percentage",
+                      "fixed_amount"
+                    ]
+                  },
+                  "discountValue": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000000
+                  },
+                  "appliesTo": {
+                    "type": "string",
+                    "enum": [
+                      "all_products",
+                      "selected_products"
+                    ],
+                    "default": "all_products"
+                  },
+                  "listingIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 200,
+                    "uniqueItems": true,
+                    "default": []
+                  },
+                  "minOrderPaise": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "isActive": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                },
+                "minProperties": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteVendorOffersById",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "DELETE /api/v1/vendor/offers/:id",
+        "description": "Deletes an own-store promotional offer.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/offers/{id}/enabled": {
+      "patch": {
+        "operationId": "patchVendorOffersByIdEnabled",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "PATCH /api/v1/vendor/offers/:id/enabled",
+        "description": "Toggles `isActive` on an own-store promotional offer.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "isActive": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "isActive"
                 ]
               }
             }
@@ -8087,6 +9321,350 @@
         }
       }
     },
+    "/api/v1/vendor/orders/{id}/tracking": {
+      "get": {
+        "operationId": "getVendorOrdersByIdTracking",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/orders/:id/tracking",
+        "description": "Returns assigned rider info and delivery stop tracking for an own-store order.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/product-requests": {
+      "get": {
+        "operationId": "getVendorProductRequests",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/product-requests",
+        "description": "Lists new catalog product requests submitted by the vendor.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postVendorProductRequests",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "POST /api/v1/vendor/product-requests",
+        "description": "Submits a request to add a missing product to the platform catalog.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "storeId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "productName": {
+                    "type": "string",
+                    "maxLength": 160,
+                    "minLength": 2
+                  },
+                  "packSize": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "categoryName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "notes": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "productName"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/reviews/{id}/reply": {
+      "post": {
+        "operationId": "postVendorReviewsByIdReply",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "POST /api/v1/vendor/reviews/:id/reply",
+        "description": "Posts a vendor reply to a customer review on an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "reply": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "reply"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/settlements": {
+      "get": {
+        "operationId": "getVendorSettlements",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/settlements",
+        "description": "Lists payout settlement requests and transfer history.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postVendorSettlements",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "POST /api/v1/vendor/settlements",
+        "description": "Requests a payout settlement from available balance.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "storeId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "amountPaise": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/vendor/stores": {
       "get": {
         "operationId": "getVendorStores",
@@ -8103,6 +9681,175 @@
             "bearerAuth": []
           }
         ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/stores/{id}": {
+      "patch": {
+        "operationId": "patchVendorStoresById",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "PATCH /api/v1/vendor/stores/:id",
+        "description": "Updates an own store's profile, address, delivery radius, timings, weekly off, and temporary closure settings.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 160,
+                    "minLength": 1
+                  },
+                  "ownerName": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "categoryName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "addressLine": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 1
+                  },
+                  "town": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "phone": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "Indian mobile number in any common format; stored and returned as +91XXXXXXXXXX.",
+                        "examples": [
+                          "9876543210"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "deliveryRadiusKm": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 50
+                  },
+                  "isAcceptingOrders": {
+                    "type": "boolean"
+                  },
+                  "temporarilyClosed": {
+                    "type": "boolean"
+                  },
+                  "temporaryCloseReason": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "hours": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "dayOfWeek": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        },
+                        "opensAt": {
+                          "type": "string",
+                          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                          "examples": [
+                            "09:30"
+                          ]
+                        },
+                        "closesAt": {
+                          "type": "string",
+                          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                          "examples": [
+                            "09:30"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "dayOfWeek",
+                        "opensAt",
+                        "closesAt"
+                      ]
+                    },
+                    "maxItems": 7
+                  }
+                },
+                "minProperties": 1
+              }
+            }
+          }
+        },
         "responses": {
           "2XX": {
             "$ref": "#/components/responses/Success"
@@ -8159,6 +9906,197 @@
             }
           }
         },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/stores/{id}/analytics": {
+      "get": {
+        "operationId": "getVendorStoresByIdAnalytics",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/stores/:id/analytics",
+        "description": "Returns sales, order breakdown, and top-product analytics for an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "today",
+                "week",
+                "month",
+                "all"
+              ],
+              "default": "month"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/stores/{id}/categories": {
+      "get": {
+        "operationId": "getVendorStoresByIdCategories",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/stores/:id/categories",
+        "description": "Lists categories mapped to an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postVendorStoresByIdCategories",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "POST /api/v1/vendor/stores/:id/categories",
+        "description": "Adds a category mapping to an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/stores/{id}/categories/{categoryId}": {
+      "delete": {
+        "operationId": "deleteVendorStoresByIdCategoriesByCategoryId",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "DELETE /api/v1/vendor/stores/:id/categories/:categoryId",
+        "description": "Removes a category mapping from an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "categoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "2XX": {
             "$ref": "#/components/responses/Success"
@@ -8237,6 +10175,813 @@
             }
           }
         },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/stores/{id}/offers": {
+      "post": {
+        "operationId": "postVendorStoresByIdOffers",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "POST /api/v1/vendor/stores/:id/offers",
+        "description": "Creates a promotional offer on an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "discountType": {
+                    "type": "string",
+                    "enum": [
+                      "percentage",
+                      "fixed_amount"
+                    ]
+                  },
+                  "discountValue": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000000
+                  },
+                  "appliesTo": {
+                    "type": "string",
+                    "enum": [
+                      "all_products",
+                      "selected_products"
+                    ],
+                    "default": "all_products"
+                  },
+                  "listingIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 200,
+                    "uniqueItems": true,
+                    "default": []
+                  },
+                  "minOrderPaise": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "isActive": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                },
+                "required": [
+                  "discountType",
+                  "discountValue",
+                  "startsAt",
+                  "endsAt"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/stores/{id}/photos": {
+      "post": {
+        "operationId": "postVendorStoresByIdPhotos",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "POST /api/v1/vendor/stores/:id/photos",
+        "description": "Uploads or attaches a store photo to an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image file as the raw body, at most IMAGE_MAX_BYTES (default 5 MB). The type is checked from the file's content.",
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/jpeg"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/png"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/webp"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteVendorStoresByIdPhotos",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "DELETE /api/v1/vendor/stores/:id/photos",
+        "description": "Removes a store photo from an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/stores/{id}/reviews": {
+      "get": {
+        "operationId": "getVendorStoresByIdReviews",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/stores/:id/reviews",
+        "description": "Lists customer reviews for an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/stores/{id}/staff": {
+      "get": {
+        "operationId": "getVendorStoresByIdStaff",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/stores/:id/staff",
+        "description": "Lists staff members assigned to an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postVendorStoresByIdStaff",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "POST /api/v1/vendor/stores/:id/staff",
+        "description": "Adds a staff member to an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "Indian mobile number in any common format; stored and returned as +91XXXXXXXXXX.",
+                    "examples": [
+                      "9876543210"
+                    ]
+                  },
+                  "accessLevel": {
+                    "type": "string",
+                    "enum": [
+                      "orders_and_products",
+                      "orders_only"
+                    ],
+                    "default": "orders_and_products"
+                  }
+                },
+                "required": [
+                  "name",
+                  "phone"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/stores/{id}/staff/{staffId}": {
+      "patch": {
+        "operationId": "patchVendorStoresByIdStaffByStaffId",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "PATCH /api/v1/vendor/stores/:id/staff/:staffId",
+        "description": "Updates role or active status for a staff member of an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "staffId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "accessLevel": {
+                    "type": "string",
+                    "enum": [
+                      "orders_and_products",
+                      "orders_only"
+                    ]
+                  },
+                  "isEnabled": {
+                    "type": "boolean"
+                  }
+                },
+                "minProperties": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteVendorStoresByIdStaffByStaffId",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "DELETE /api/v1/vendor/stores/:id/staff/:staffId",
+        "description": "Removes a staff member from an own store.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "staffId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/support/tickets": {
+      "get": {
+        "operationId": "getVendorSupportTickets",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/support/tickets",
+        "description": "Lists vendor support tickets.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postVendorSupportTickets",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "POST /api/v1/vendor/support/tickets",
+        "description": "Creates a new vendor support ticket.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "storeId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "Order",
+                      "Product",
+                      "Settlement",
+                      "Store",
+                      "Other"
+                    ]
+                  },
+                  "reference": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 160
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "message": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "minLength": 3
+                  }
+                },
+                "required": [
+                  "category",
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/support/tickets/{id}": {
+      "get": {
+        "operationId": "getVendorSupportTicketsById",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/support/tickets/:id",
+        "description": "Returns a vendor support ticket with conversation replies.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/support/tickets/{id}/replies": {
+      "post": {
+        "operationId": "postVendorSupportTicketsByIdReplies",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "POST /api/v1/vendor/support/tickets/:id/replies",
+        "description": "Posts a reply on an existing vendor support ticket.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/vendor/transactions": {
+      "get": {
+        "operationId": "getVendorTransactions",
+        "tags": [
+          "Vendor"
+        ],
+        "summary": "GET /api/v1/vendor/transactions",
+        "description": "Lists vendor payout and earnings ledger transactions.\n\nRoles: vendor.",
+        "x-roles": [
+          "vendor"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "completed",
+                "pending",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
         "responses": {
           "2XX": {
             "$ref": "#/components/responses/Success"

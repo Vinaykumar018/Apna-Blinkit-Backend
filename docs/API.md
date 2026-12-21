@@ -84,6 +84,11 @@ Sign-in returns:
 | DELETE | `/auth/sessions/:id` | signed in | Sign out one device. |
 | GET | `/auth/me` | signed in | Profile, plus `vendor` or `deliveryPartner` when relevant. |
 | PATCH | `/auth/me` | signed in | `{name?, email?}`. |
+| PATCH | `/auth/me/preferences` | signed in | `{preferredLanguage?}`. Updates UI preferences for the signed-in user. |
+| POST | `/auth/vendor/onboarding/uploads` | onboarding token | Raw image/PDF upload (`?kind=store_photo\|aadhaar\|business_proof`) during vendor registration/resubmission. |
+| GET | `/auth/vendor/onboarding/status` | onboarding token | Live vendor approval/rejection status and store details for waiting screens. |
+| POST | `/auth/vendor/onboarding/session` | onboarding token | Claims `{accessToken, refreshToken}` once a vendor onboarding application is approved. |
+| PUT | `/auth/vendor/onboarding` | onboarding token | Resubmits corrected store, document, and bank details after rejection. |
 | POST | `/auth/password/change` | signed in | `{currentPassword, newPassword}`; other devices signed out. |
 | POST | `/auth/otp/request` | public | `{phone, purpose}`; purpose: login, password_reset. Same answer for unknown numbers. |
 | POST | `/auth/otp/login` | public | `{phone, code, app}`. |
@@ -181,20 +186,56 @@ gets HTTP 409 `ORDER_EXPIRED`, even if the next expiry scan has yet to run.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/vendor/stores` | The vendor's own stores. |
+| PATCH | `/vendor/stores/:id` | Updates an own store's profile, address, delivery radius, timings, weekly off, and temporary closure settings. |
+| POST | `/vendor/stores/:id/photos` | Uploads or attaches a store photo to an own store. |
+| DELETE | `/vendor/stores/:id/photos` | Removes a store photo from an own store. |
+| GET | `/vendor/stores/:id/categories` | Lists categories mapped to an own store. |
+| POST | `/vendor/stores/:id/categories` | Adds a category mapping to an own store. |
+| DELETE | `/vendor/stores/:id/categories/:categoryId` | Removes a category mapping from an own store. |
+| GET | `/vendor/stores/:id/analytics` | Returns sales, order breakdown, and top-product analytics for an own store. |
+| GET | `/vendor/stores/:id/reviews` | Lists customer reviews for an own store. |
+| POST | `/vendor/reviews/:id/reply` | Posts a vendor reply to a customer review on an own store. |
+| GET | `/vendor/stores/:id/staff` | Lists staff members assigned to an own store. |
+| POST | `/vendor/stores/:id/staff` | Adds a staff member to an own store. |
+| PATCH | `/vendor/stores/:id/staff/:staffId` | Updates role or active status for a staff member of an own store. |
+| DELETE | `/vendor/stores/:id/staff/:staffId` | Removes a staff member from an own store. |
+| GET | `/vendor/catalog/variants` | Searches active master catalog variants available for adding store listings. |
+| GET | `/vendor/product-requests` | Lists new catalog product requests submitted by the vendor. |
+| POST | `/vendor/product-requests` | Submits a request to add a missing product to the platform catalog. |
 | GET | `/vendor/listings` | Listings of the vendor's own stores; same filters as the admin list. |
 | POST | `/vendor/stores/:id/listings` | `{variantId, pricePaise, mrpPaise?, isAvailable?}` for an own store. |
 | PATCH | `/vendor/listings/:id` | `{pricePaise?, mrpPaise?, isAvailable?, isActive?, lowStockThreshold?}`. Changes are audited. |
+| DELETE | `/vendor/listings/:id` | Deletes or deactivates an own store listing. |
+| POST | `/vendor/listings/:id/images` | Uploads an image for an own store listing. |
+| DELETE | `/vendor/listings/:id/images` | Removes an image from an own store listing. |
 | GET | `/vendor/listings/:id/stock-movements` | Stock history of an own listing; `?type&page&pageSize`. |
 | POST | `/vendor/listings/:id/stock-movements` | Same as the admin version, for an own store. |
 | PATCH | `/vendor/stores/:id/accepting` | `{isAcceptingOrders}`; only for an active store of an active vendor. |
+| GET | `/vendor/offers` | Lists promotional offers across the vendor's own stores. |
+| POST | `/vendor/stores/:id/offers` | Creates a promotional offer on an own store. |
+| GET | `/vendor/offers/:id` | Returns details for one own-store promotional offer. |
+| PATCH | `/vendor/offers/:id` | Updates an own-store promotional offer. |
+| PATCH | `/vendor/offers/:id/enabled` | Toggles `isActive` on an own-store promotional offer. |
+| DELETE | `/vendor/offers/:id` | Deletes an own-store promotional offer. |
 | GET | `/vendor/orders` | Own-store orders, newest first; `?status&storeId&search&page&pageSize`. |
 | GET | `/vendor/orders/:id` | One own-store order with item quantities (`quantity`, `pickedQuantity`, `packedQuantity`), checkout address/totals, and status history. Another vendor's order is 404. |
+| GET | `/vendor/orders/:id/tracking` | Returns assigned rider info and delivery stop tracking for an own-store order. |
 | POST | `/vendor/orders/:id/accept` | Moves `pending_confirmation` to `confirmed` within the acceptance window. An overdue order awaiting the expiry scan returns 409 `ORDER_EXPIRED`. |
 | POST | `/vendor/orders/:id/prepare` | Moves `confirmed` to `preparing`. |
 | PUT | `/vendor/orders/:id/items/:itemId/packing` | While preparing, saves `{pickedQuantity, packedQuantity}` for one order item and returns the updated line. Counts must be whole numbers with `0 ≤ packedQuantity ≤ pickedQuantity ≤ quantity`. Send the same counts again to retry safely. |
 | POST | `/vendor/orders/:id/ready` | Moves `preparing` to `ready_for_pickup` once all ordered quantities are packed. Otherwise returns 409 `NOT_READY` with the incomplete order item IDs in `fields[].field`. |
 | GET | `/vendor/orders/:id/pickup-code` | Returns `{stopId, pickupCode}` for the vendor's own ready order once the assigned rider accepts and the stop is still pending. Show the six-digit code to the rider at the handover. |
 | POST | `/vendor/orders/:id/reject` | `{reason}` (3–500 characters). Only while `pending_confirmation`; cancels this store order and its pickup stop, releases held stock, and recalculates the checkout amount. |
+| GET | `/vendor/bank-account` | Returns the vendor's saved payout bank account and GSTIN details. |
+| PUT | `/vendor/bank-account` | Saves or updates the vendor's payout bank account details. |
+| GET | `/vendor/earnings` | Returns vendor earnings summary across periods. |
+| GET | `/vendor/transactions` | Lists vendor payout and earnings ledger transactions. |
+| GET | `/vendor/settlements` | Lists payout settlement requests and transfer history. |
+| POST | `/vendor/settlements` | Requests a payout settlement from available balance. |
+| GET | `/vendor/support/tickets` | Lists vendor support tickets. |
+| POST | `/vendor/support/tickets` | Creates a new vendor support ticket. |
+| GET | `/vendor/support/tickets/:id` | Returns a vendor support ticket with conversation replies. |
+| POST | `/vendor/support/tickets/:id/replies` | Posts a reply on an existing vendor support ticket. |
 
 Every vendor order transition is written to order history and the audit log. A vendor
 cannot change another store's order, alter the paid totals or mark an order delivered.
@@ -263,6 +304,8 @@ amount for reconciliation, without creating a cash handover, settlement, or refu
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/notifications` | Signed-in vendor or rider inbox, newest first. Supports `page` and `pageSize`. Rows contain `id`, `kind`, `entityId`, and `createdAt`. |
+| PATCH | `/notifications/:id/read` | Marks one inbox notification as read for the current user. |
+| POST | `/notifications/read-all` | Marks all inbox notifications as read for the current user. |
 | PUT | `/notifications/devices` | Register an Expo token for the current vendor or rider session with `{token}`. Saves or rebinds the token and returns only the device `id`. |
 | DELETE | `/notifications/devices/:id` | Disable push for this device in the current session. Safe to repeat. |
 
@@ -335,6 +378,7 @@ Every change is written to the audit log.
 | POST | `/admin/listings/:id/stock-movements` | `{type, quantity, reason, reference?}`. `type`: `opening_balance` (once), `purchase_receipt`, `return_restock` (add, quantity ≥ 1); `damage`, `expiry_wastage` (remove, quantity ≥ 1); `manual_adjustment` (signed, ≠ 0); `stock_count` (quantity = counted total). Reason required. Only for `tracked` listings, otherwise `NOT_READY`. Taking stock below 0 or below what is held for orders returns `INSUFFICIENT_STOCK`. Returns `{movement, listing}`. |
 | GET | `/admin/stock-movements` | All stock history; `?storeId&type&search&page&pageSize`. Search covers product, pack, SKU, store, reason and reference. |
 | PATCH | `/admin/variants/:variantId` | Same fields plus `isActive`; a live product keeps at least one active pack size. |
+| GET | `/admin/offers` | Lists store and promotional offers across stores; `?storeId&isActive&search&page&pageSize`. |
 
 ### Orders (`/admin/orders`)
 
