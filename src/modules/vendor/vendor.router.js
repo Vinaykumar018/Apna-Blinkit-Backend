@@ -22,7 +22,7 @@ const BANK_ACCOUNT = {
 };
 
 function requireOnboarding(allowedKinds) {
-  return (req, res, next) => {
+  const middleware = (req, res, next) => {
     const authHeader = req.get("authorization") || "";
     const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     const token = bearer || req.get("x-onboarding-token") || "";
@@ -40,6 +40,8 @@ function requireOnboarding(allowedKinds) {
       return next(new ApiError(401, "Onboarding session expired. Verify OTP again.", [], "INVALID_ONBOARDING_TOKEN"));
     }
   };
+  middleware.openapi = { auth: true };
+  return middleware;
 }
 
 const rawOnboardingBody = express.raw({
@@ -69,6 +71,7 @@ function onboardingFileBody(req, res, next) {
     return next();
   });
 }
+onboardingFileBody.openapi = { binaryBody: { types: ["image/jpeg", "image/png", "image/webp", "application/pdf"] } };
 
 const vendorFields = {
   businessName: { type: "string", required: true, max: 160 },
@@ -100,7 +103,7 @@ adminRouter.post(
   controller.changeStatus
 );
 
-// Onboarding: mounted at /api/v1/vendor/onboarding behind signed onboarding JWT.
+// Onboarding: mounted at /api/v1/auth/vendor/onboarding behind signed onboarding JWT.
 const onboardingRouter = express.Router();
 onboardingRouter.get(
   "/status",
