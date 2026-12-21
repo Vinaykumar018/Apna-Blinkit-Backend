@@ -5,6 +5,9 @@ const defaultDb = { query };
 
 const VENDOR_SELECT = `
   SELECT v.id, v.user_id, v.business_name, v.owner_name, v.phone, v.email, v.gstin, v.status,
+         v.category_name, v.address_line, v.location_coords, v.store_photo_keys,
+         v.aadhaar_doc_key, v.business_proof_key, v.bank_account_number, v.ifsc_code,
+         v.submitted_at, v.rejection_reason,
          v.created_at, v.updated_at,
          u.name AS user_name, u.phone AS user_phone, u.is_active AS user_is_active,
          (SELECT COUNT(*)::int FROM stores s WHERE s.vendor_id = v.id) AS store_count
@@ -49,8 +52,12 @@ async function findVendorByUserId(userId, db = defaultDb) {
 async function createVendor(vendor, db = defaultDb) {
   const result = await db.query(
     `
-      INSERT INTO vendors (user_id, business_name, owner_name, phone, email, gstin, status)
-      VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+      INSERT INTO vendors (
+        user_id, business_name, owner_name, phone, email, gstin, status,
+        category_name, address_line, location_coords, store_photo_keys,
+        aadhaar_doc_key, business_proof_key, bank_account_number, ifsc_code, submitted_at
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15)
       RETURNING id;
     `,
     [
@@ -60,13 +67,28 @@ async function createVendor(vendor, db = defaultDb) {
       vendor.phone,
       vendor.email || null,
       vendor.gstin || null,
+      vendor.categoryName || null,
+      vendor.addressLine || null,
+      vendor.locationCoords || null,
+      JSON.stringify(Array.isArray(vendor.storePhotoKeys) ? vendor.storePhotoKeys : []),
+      vendor.aadhaarDocKey || null,
+      vendor.businessProofKey || null,
+      vendor.bankAccountNumber || null,
+      vendor.ifscCode || null,
+      vendor.submittedAt || new Date(),
     ]
   );
   return result.rows[0].id;
 }
 
 async function updateVendor(id, changes, db = defaultDb) {
-  return updateById(db, "vendors", id, changes, {
+  const normalized = {
+    ...changes,
+    ...(changes.storePhotoKeys !== undefined
+      ? { storePhotoKeys: JSON.stringify(changes.storePhotoKeys) }
+      : {}),
+  };
+  return updateById(db, "vendors", id, normalized, {
     userId: "user_id",
     businessName: "business_name",
     ownerName: "owner_name",
@@ -74,6 +96,16 @@ async function updateVendor(id, changes, db = defaultDb) {
     email: "email",
     gstin: "gstin",
     status: "status",
+    categoryName: "category_name",
+    addressLine: "address_line",
+    locationCoords: "location_coords",
+    storePhotoKeys: "store_photo_keys",
+    aadhaarDocKey: "aadhaar_doc_key",
+    businessProofKey: "business_proof_key",
+    bankAccountNumber: "bank_account_number",
+    ifscCode: "ifsc_code",
+    submittedAt: "submitted_at",
+    rejectionReason: "rejection_reason",
   });
 }
 

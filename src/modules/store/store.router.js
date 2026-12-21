@@ -1,6 +1,7 @@
 const express = require("express");
 const controller = require("./store.controller");
 const { body, query, idParam, pagination } = require("../../utils/schema");
+const { imageBody } = require("../../utils/image");
 const { SOURCE_TYPES, STORE_STATUSES } = require("./store.modal");
 
 const editableFields = {
@@ -77,14 +78,50 @@ adminRouter.patch(
   controller.setAccepting
 );
 
+const hoursField = {
+  type: "array",
+  maxItems: 7,
+  items: {
+    type: "object",
+    fields: {
+      dayOfWeek: { type: "number", integer: true, min: 0, max: 6, required: true },
+      opensAt: { type: "time", required: true },
+      closesAt: { type: "time", required: true },
+    },
+  },
+};
+
+const vendorEditableFields = {
+  name: { type: "string", min: 1, max: 160 },
+  ownerName: { type: "string", min: 1, max: 120 },
+  categoryName: { type: "string", nullable: true, max: 120 },
+  description: { type: "string", nullable: true, max: 1000 },
+  addressLine: { type: "string", min: 1, max: 500 },
+  town: { type: "string", nullable: true, max: 120 },
+  phone: { type: "phone", nullable: true },
+  deliveryRadiusKm: { type: "number", min: 1, max: 50 },
+  isAcceptingOrders: { type: "boolean" },
+  temporarilyClosed: { type: "boolean" },
+  temporaryCloseReason: { type: "string", nullable: true, max: 300 },
+  hours: hoursField,
+};
+
 // Vendor app: mounted at /api/v1/vendor/stores for signed-in vendors.
 const vendorRouter = express.Router();
 vendorRouter.get("/", controller.listMine);
+vendorRouter.patch("/:id", idParam("id"), body(vendorEditableFields, { partial: true }), controller.updateMine);
 vendorRouter.patch(
   "/:id/accepting",
   idParam("id"),
   body({ isAcceptingOrders: { type: "boolean", required: true } }),
   controller.setMyAccepting
+);
+vendorRouter.post("/:id/photos", idParam("id"), imageBody, controller.addMyPhoto);
+vendorRouter.delete(
+  "/:id/photos",
+  idParam("id"),
+  query({ key: { type: "string", required: true, max: 500 } }),
+  controller.removeMyPhoto
 );
 
 module.exports = { adminRouter, vendorRouter };

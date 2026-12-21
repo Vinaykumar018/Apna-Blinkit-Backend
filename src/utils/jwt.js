@@ -23,4 +23,26 @@ function accessTokenLifetimeSeconds() {
   return decoded.exp - decoded.iat;
 }
 
-module.exports = { signAccessToken, verifyAccessToken, accessTokenLifetimeSeconds };
+/** Short-lived token proving phone ownership during OTP-first vendor registration/resubmit. */
+function signOnboardingToken({ phone, kind, userId = null, vendorId = null }, { expiresIn = "30m" } = {}) {
+  return jwt.sign({ type: "onboarding", kind, phone, userId, vendorId }, env.jwtSecret, {
+    expiresIn,
+    algorithm: "HS256",
+  });
+}
+
+function verifyOnboardingToken(token) {
+  const decoded = jwt.verify(token, env.jwtSecret, { algorithms: ["HS256"] });
+  if (!decoded || decoded.type !== "onboarding") {
+    throw new Error("Invalid onboarding token");
+  }
+  return decoded;
+}
+
+module.exports = {
+  signAccessToken,
+  verifyAccessToken,
+  accessTokenLifetimeSeconds,
+  signOnboardingToken,
+  verifyOnboardingToken,
+};

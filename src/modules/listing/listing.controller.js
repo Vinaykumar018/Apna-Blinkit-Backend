@@ -1,7 +1,9 @@
+const crypto = require("node:crypto");
 const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
 const { withTransaction } = require("../../config/db");
 const { pageMeta } = require("../../utils/rows");
+const storage = require("../../services/storage");
 const auditRepository = require("../audit/audit.repository");
 const storeRepository = require("../store/store.repository");
 const productRepository = require("../product/product.repository");
@@ -57,10 +59,29 @@ async function createListing(req, storeId, input, { vendorId = null, allowStockM
 
     const variant = await productRepository.findVariantById(input.variantId, db);
     if (!variant) throw fieldError("variantId", "variantId does not match a pack size");
-    if (await repo.findByStoreAndVariant(store.id, variant.id, db)) {
+    assertPriceWithinMrp(input.pricePaise, input.mrpPaise);
+
+    const existing = await repo.findByStoreAndVariant(store.id, variant.id, db);
+    if (existing && existing.isActive) {
       throw new ApiError(409, "This store already lists this pack size. Edit that listing instead.");
     }
-    assertPriceWithinMrp(input.pricePaise, input.mrpPaise);
+    if (existing && !existing.isActive) {
+      const before = await repo.findById(existing.id, db, { lock: true });
+      await repo.update(
+        existing.id,
+        {
+          pricePaise: input.pricePaise,
+          mrpPaise: input.mrpPaise ?? null,
+          isAvailable: input.isAvailable ?? true,
+          isActive: true,
+          updatedBy: req.user.id,
+        },
+        db
+      );
+      const reactivated = await repo.findById(existing.id, db);
+      await audit(db, req, "store_listing.reactivate", before, reactivated);
+      return reactivated;
+    }
 
     const defaultMode = store.sourceType === "hub" ? "tracked" : "untracked";
     const id = await repo.create(
@@ -135,4 +156,85 @@ async function updateMine(req, res) {
   return sendSuccess(res, { message: "Listing updated", data: listing });
 }
 
-module.exports = { list, getById, create, update, listMine, createMine, updateMine };
+const MAX_LISTING_PHOTOS = 5;
+
+async function addMyImage(req, res) {
+  const vendor = await currentVendor(req);
+  const { body, contentType, extension } = req.image;
+  const key = `listing-photos/${req.params.id}/${Date.now()}-${crypto.randomBytes(6).toString("hex")}.${extension}`;
+  let uploaded = false;
+
+  try {
+    const listing = await withTransaction(async (db) => {
+      const before = await getListingOr404(req.params.id, db, { lock: true });
+      if (before.vendorId !== vendor.id) throw new ApiError(404, "Listing not found");
+      const currentKeys = Array.isArray(before.photoKeys) ? before.photoKeys : [];
+      if (currentKeys.length >= MAX_LISTING_PHOTOS) {
+        throw new ApiError(409, `A listing can have at most ${MAX_LISTING_PHOTOS} photos`, [], "MAX_PHOTOS_REACHED");
+      }
+      await storage.upload({ key, body, contentType });
+      uploaded = true;
+
+      const nextKeys = [...currentKeys, key];
+      await repo.update(before.id, { photoKeys: nextKeys, updatedBy: req.user.id }, db);
+      const after = await repo.findById(before.id, db);
+      await audit(db, req, "store_listing.image.add", before, after);
+      return after;
+    });
+
+    return sendSuccess(res, {
+      statusCode: 201,
+      message: "Product photo uploaded",
+      data: { key, url: storage.publicUrl(key), listing },
+    });
+  } catch (err) {
+    if (uploaded) await storage.removeQuietly(key);
+    throw err;
+  }
+}
+
+async function removeMyImage(req, res) {
+  const vendor = await currentVendor(req);
+  const photoKey = req.validQuery.key;
+
+  const listing = await withTransaction(async (db) => {
+    const before = await getListingOr404(req.params.id, db, { lock: true });
+    if (before.vendorId !== vendor.id) throw new ApiError(404, "Listing not found");
+    const currentKeys = Array.isArray(before.photoKeys) ? before.photoKeys : [];
+    if (!currentKeys.includes(photoKey)) {
+      throw new ApiError(404, "Product photo not found");
+    }
+    const nextKeys = currentKeys.filter((item) => item !== photoKey);
+    await repo.update(before.id, { photoKeys: nextKeys, updatedBy: req.user.id }, db);
+    const after = await repo.findById(before.id, db);
+    await audit(db, req, "store_listing.image.remove", before, after);
+    return after;
+  });
+
+  await storage.removeQuietly(photoKey);
+  return sendSuccess(res, { message: "Product photo removed", data: listing });
+}
+
+async function removeMine(req, res) {
+  const vendor = await currentVendor(req);
+  const listing = await updateListing(
+    req,
+    req.params.id,
+    { isActive: false, isAvailable: false },
+    { vendorId: vendor.id }
+  );
+  return sendSuccess(res, { message: "Product removed from store", data: listing });
+}
+
+module.exports = {
+  list,
+  getById,
+  create,
+  update,
+  listMine,
+  createMine,
+  updateMine,
+  addMyImage,
+  removeMyImage,
+  removeMine,
+};

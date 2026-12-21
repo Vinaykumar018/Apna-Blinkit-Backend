@@ -1,4 +1,5 @@
 const { query } = require("../../config/db");
+const storage = require("../../services/storage");
 const { toCamel, likePattern, updateById } = require("../../utils/rows");
 
 const defaultDb = { query };
@@ -12,6 +13,8 @@ const LISTING_SELECT = `
          l.variant_id, v.name AS variant_name, v.sku, v.product_id, p.name AS product_name,
          p.brand, c.name AS category_name,
          l.price_paise, l.mrp_paise, l.stock_mode, l.is_available, l.is_active,
+         l.photo_keys,
+         (SELECT pi.storage_key FROM product_images pi WHERE pi.product_id = p.id ORDER BY pi.sort_order, pi.created_at LIMIT 1) AS product_image_key,
          (l.is_active AND l.is_available AND v.is_active AND p.is_active AND c.is_active
           AND s.status = 'active' AND s.is_accepting_orders
           AND (l.stock_mode = 'untracked' OR ${AVAILABLE} > 0)) AS is_sellable,
@@ -30,6 +33,20 @@ const LISTING_SELECT = `
   LEFT JOIN users u ON u.id = l.updated_by
   LEFT JOIN inventory_balances b ON b.store_id = l.store_id AND b.variant_id = l.variant_id
 `;
+
+function hydrateListing(row) {
+  const out = toCamel(row);
+  if (!out) return null;
+  const photoKeys = Array.isArray(out.photoKeys) ? out.photoKeys : [];
+  const { productImageKey, ...rest } = out;
+  const photos = photoKeys.map((key) => ({ key, url: storage.publicUrl(key) }));
+  return {
+    ...rest,
+    photoKeys,
+    photos,
+    imageUrl: photos.find((item) => item.url)?.url || storage.publicUrl(productImageKey) || null,
+  };
+}
 
 const FROM = `
   FROM store_listings l
@@ -70,21 +87,21 @@ async function list({
     `${LISTING_SELECT} ${whereSql} ORDER BY s.name, p.name, v.sort_order LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
+  return { items: rows.rows.map(hydrateListing), total: (await totalQuery).rows[0].total };
 }
 
 async function findById(id, db = defaultDb, { lock = false } = {}) {
   if (lock) await db.query("SELECT id FROM store_listings WHERE id = $1 FOR UPDATE;", [id]);
   const result = await db.query(`${LISTING_SELECT} WHERE l.id = $1;`, [id]);
-  return toCamel(result.rows[0]);
+  return hydrateListing(result.rows[0]);
 }
 
 async function findByStoreAndVariant(storeId, variantId, db = defaultDb) {
-  const result = await db.query("SELECT id FROM store_listings WHERE store_id = $1 AND variant_id = $2;", [
-    storeId,
-    variantId,
-  ]);
-  return result.rows[0]?.id ?? null;
+  const result = await db.query(
+    "SELECT id, is_active FROM store_listings WHERE store_id = $1 AND variant_id = $2;",
+    [storeId, variantId]
+  );
+  return toCamel(result.rows[0]);
 }
 
 async function create(listing, db) {
@@ -108,13 +125,18 @@ async function create(listing, db) {
 }
 
 async function update(id, changes, db) {
-  return updateById(db, "store_listings", id, changes, {
+  const payload = { ...changes };
+  if (payload.photoKeys !== undefined) {
+    payload.photoKeys = JSON.stringify(payload.photoKeys);
+  }
+  return updateById(db, "store_listings", id, payload, {
     pricePaise: "price_paise",
     mrpPaise: "mrp_paise",
     stockMode: "stock_mode",
     isAvailable: "is_available",
     isActive: "is_active",
     lowStockThreshold: "low_stock_threshold",
+    photoKeys: "photo_keys",
     updatedBy: "updated_by",
   });
 }

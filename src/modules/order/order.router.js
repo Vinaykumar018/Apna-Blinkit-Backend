@@ -64,6 +64,7 @@ vendorRouter.get(
   controller.listVendor
 );
 vendorRouter.get("/:id", idParam("id"), controller.getVendorOrder);
+vendorRouter.get("/:id/tracking", idParam("id"), controller.getVendorOrderTracking);
 vendorRouter.put(
   "/:id/items/:itemId/packing",
   idParam("id"),

@@ -37,11 +37,32 @@ async function list(user, { page, pageSize }) {
   const where = "WHERE user_id = $1 AND kind = $2";
   const count = await query(`SELECT COUNT(*)::int AS total FROM app_notifications ${where};`, params);
   const { rows } = await query(
-    `SELECT id, kind, entity_id, created_at FROM app_notifications ${where}
+    `SELECT id, kind, entity_id, read_at, created_at FROM app_notifications ${where}
      ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4;`,
     [...params, pageSize, (page - 1) * pageSize]
   );
   return { items: rows.map(toCamel), total: count.rows[0].total };
+}
+
+async function markRead(user, id) {
+  const { rows: [row] } = await query(
+    `UPDATE app_notifications
+     SET read_at = COALESCE(read_at, statement_timestamp())
+     WHERE id = $1 AND user_id = $2 AND kind = $3
+     RETURNING id, kind, entity_id, read_at, created_at;`,
+    [id, user.id, KINDS[user.app]]
+  );
+  return toCamel(row);
+}
+
+async function markAllRead(user) {
+  const result = await query(
+    `UPDATE app_notifications
+     SET read_at = statement_timestamp()
+     WHERE user_id = $1 AND kind = $2 AND read_at IS NULL;`,
+    [user.id, KINDS[user.app]]
+  );
+  return result.rowCount || 0;
 }
 
 async function registerDevice(sessionId, token) {
@@ -140,6 +161,6 @@ async function getSummary() {
 }
 
 module.exports = {
-  vendorOrderCreated, riderAssigned, list, registerDevice, removeDevice, claim, readTarget, finish,
+  vendorOrderCreated, riderAssigned, list, markRead, markAllRead, registerDevice, removeDevice, claim, readTarget, finish,
   disableUnregisteredDevice, getSummary,
 };

@@ -99,12 +99,30 @@ async function getVendorOrder(req, res) {
   const vendor = await currentVendor(req);
   const order = await repo.findOrder(req.params.id);
   if (!order || order.vendorId !== vendor.id) throw new ApiError(404, "Order not found");
-  const [items, history, checkout] = await Promise.all([
+  const [items, history, checkout, deliveryTask] = await Promise.all([
     repo.orderItems(order.id),
     repo.orderHistory(order.id),
     repo.findCheckout(order.checkoutId),
+    repo.findOrderDeliveryTracking(order.id),
   ]);
-  return sendSuccess(res, { message: "Order fetched", data: { ...order, items, history, checkout } });
+  return sendSuccess(res, {
+    message: "Order fetched",
+    data: { ...order, items, history, checkout, deliveryTask },
+  });
+}
+
+async function getVendorOrderTracking(req, res) {
+  const vendor = await currentVendor(req);
+  const order = await repo.findOrder(req.params.id);
+  if (!order || order.vendorId !== vendor.id) throw new ApiError(404, "Order not found");
+  const [history, deliveryTask] = await Promise.all([
+    repo.orderHistory(order.id),
+    repo.findOrderDeliveryTracking(order.id),
+  ]);
+  return sendSuccess(res, {
+    message: "Order tracking fetched",
+    data: { order, history, deliveryTask },
+  });
 }
 
 async function transitionVendor(req, res) {
@@ -149,6 +167,7 @@ module.exports = {
   cancel,
   listVendor,
   getVendorOrder,
+  getVendorOrderTracking,
   transitionVendor,
   savePacking,
   getPickupCode,

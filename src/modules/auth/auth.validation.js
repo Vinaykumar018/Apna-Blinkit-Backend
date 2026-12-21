@@ -31,9 +31,32 @@ const account = {
 const validateRegisterCustomer = body(account);
 
 const validateRegisterVendor = body({
-  ...account,
+  name: account.name,
+  phone: account.phone,
+  email: account.email,
+  password: { type: "password" },
+  onboardingToken: { type: "string", max: 1000 },
   businessName: { type: "string", required: true, max: 160 },
   gstin: GSTIN,
+  categoryName: { type: "string", nullable: true, max: 120 },
+  addressLine: { type: "string", nullable: true, max: 500 },
+  locationCoords: { type: "string", nullable: true, max: 80 },
+  storePhotoKeys: { type: "array", items: { type: "string", max: 500 }, maxItems: 5 },
+  aadhaarDocKey: { type: "string", nullable: true, max: 500 },
+  businessProofDocKey: { type: "string", nullable: true, max: 500 },
+  bankAccountNumber: {
+    type: "string",
+    nullable: true,
+    pattern: /^\d{9,18}$/,
+    patternMessage: "bankAccountNumber must be 9 to 18 digits",
+  },
+  ifscCode: {
+    type: "string",
+    nullable: true,
+    uppercase: true,
+    pattern: /^[A-Z]{4}0[A-Z0-9]{6}$/,
+    patternMessage: "ifscCode must be a valid 11-character IFSC code",
+  },
 });
 
 const validateRegisterRider = body({ ...account, ...riderProfileFields });
@@ -63,6 +86,14 @@ const validateRefresh = body({ refreshToken: { type: "string", required: true, m
 
 const validateUpdateMe = body({ name: { type: "string", max: 120 }, email: EMAIL }, { partial: true });
 
+const validateUpdatePreferences = body(
+  {
+    preferredLanguage: { type: "enum", values: ["English", "हिन्दी"] },
+    notificationsEnabled: { type: "boolean" },
+  },
+  { partial: true }
+);
+
 const validateChangePassword = body({
   currentPassword: { type: "string", required: true, max: 200, trim: false },
   newPassword: { type: "password", required: true },
@@ -71,6 +102,7 @@ const validateChangePassword = body({
 const validateRequestOtp = body({
   phone: { type: "phone", required: true },
   purpose: { type: "enum", values: ["login", "password_reset"], required: true },
+  app: { type: "enum", values: PUBLIC_APPS },
 });
 
 const validateOtpLogin = body({
@@ -95,6 +127,7 @@ module.exports = {
   validateAdminLogin,
   validateRefresh,
   validateUpdateMe,
+  validateUpdatePreferences,
   validateChangePassword,
   validateRequestOtp,
   validateOtpLogin,
