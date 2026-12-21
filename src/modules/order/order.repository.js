@@ -191,6 +191,29 @@ async function orderHistory(orderId, db = defaultDb) {
   return result.rows.map(toCamel);
 }
 
+async function findOrderDeliveryTracking(orderId, db = defaultDb) {
+  const result = await db.query(
+    `
+      SELECT dt.id AS task_id, dt.status AS task_status,
+             dt.rider_id, ru.name AS rider_name, ru.phone AS rider_phone,
+             dp.vehicle_type, dp.vehicle_number,
+             dt.assigned_at, dt.accepted_at, dt.pickup_completed_at, dt.completed_at,
+             dt.failure_reason,
+             ds.status AS stop_status, ds.picked_up_at AS stop_picked_up_at,
+             ds.pickup_verified_at AS stop_pickup_verified_at
+      FROM delivery_tasks dt
+      JOIN orders o ON o.checkout_id = dt.checkout_id
+      LEFT JOIN delivery_stops ds ON ds.task_id = dt.id AND ds.order_id = o.id
+      LEFT JOIN users ru ON ru.id = dt.rider_id
+      LEFT JOIN delivery_partners dp ON dp.user_id = dt.rider_id
+      WHERE o.id = $1
+      LIMIT 1;
+    `,
+    [orderId]
+  );
+  return toCamel(result.rows[0]);
+}
+
 async function findCheckout(id, db = defaultDb) {
   const result = await db.query(
     `
@@ -287,6 +310,7 @@ module.exports = {
   orderItems,
   saveItemPacking,
   orderHistory,
+  findOrderDeliveryTracking,
   findCheckout,
   checkoutOrders,
   listCheckouts,

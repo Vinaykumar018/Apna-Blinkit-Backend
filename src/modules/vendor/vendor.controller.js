@@ -1,9 +1,14 @@
+const crypto = require("node:crypto");
 const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
 const { withTransaction } = require("../../config/db");
 const { pageMeta } = require("../../utils/rows");
+const { signOnboardingToken } = require("../../utils/jwt");
+const storage = require("../../services/storage");
 const auditRepository = require("../audit/audit.repository");
 const authRepository = require("../auth/auth.repository");
+const sessionService = require("../auth/session.service");
+const { sanitizeUser } = require("../auth/auth.modal");
 const storeRepository = require("../store/store.repository");
 const vendorRepository = require("./vendor.repository");
 const { assertApprovalChange } = require("../../utils/approval");
@@ -89,7 +94,11 @@ async function changeStatus(req, res) {
 
     assertApprovalChange("vendor", before.status, status, reason);
 
-    await vendorRepository.updateVendor(before.id, { status }, db);
+    await vendorRepository.updateVendor(
+      before.id,
+      { status, rejectionReason: status === "rejected" ? reason : null },
+      db
+    );
     if (before.userId) {
       await authRepository.setUserActive(before.userId, status === "active", db);
     }
@@ -111,4 +120,139 @@ async function changeStatus(req, res) {
   return sendSuccess(res, { message: `Vendor is now ${status}`, data: vendor });
 }
 
-module.exports = { list, getById, create, update, changeStatus };
+async function uploadOnboardingFile(req, res) {
+  const { extension, contentType, body } = req.onboardingFile;
+  const kind = req.query.kind || "document";
+  const key = `vendor-onboarding/${kind}-${Date.now()}-${crypto.randomBytes(6).toString("hex")}.${extension}`;
+  await storage.upload({ key, body, contentType });
+  return sendSuccess(res, {
+    statusCode: 201,
+    message: "Document uploaded",
+    data: { key, url: storage.publicUrl(key) },
+  });
+}
+
+async function resubmitOnboarding(req, res) {
+  const { vendorId, userId } = req.onboarding;
+  const input = req.body;
+
+  const vendor = await withTransaction(async (db) => {
+    const before = await getVendorOr404(vendorId, db, { lock: true });
+    if (before.status !== "rejected") {
+      throw new ApiError(409, "Only rejected vendor applications can be resubmitted", [], "CONFLICT");
+    }
+
+    if (input.name) {
+      await authRepository.updateProfile(userId, { name: input.name }, db);
+    }
+
+    await vendorRepository.updateVendor(
+      before.id,
+      {
+        ownerName: input.name ?? before.ownerName,
+        businessName: input.businessName ?? before.businessName,
+        categoryName: input.categoryName ?? before.categoryName,
+        addressLine: input.addressLine ?? before.addressLine,
+        locationCoords: input.locationCoords !== undefined ? input.locationCoords : before.locationCoords,
+        storePhotoKeys: input.storePhotoKeys ?? before.storePhotoKeys,
+        aadhaarDocKey: input.aadhaarDocKey ?? before.aadhaarDocKey,
+        businessProofDocKey: input.businessProofDocKey ?? before.businessProofDocKey,
+        bankAccountNumber: input.bankAccountNumber ?? before.bankAccountNumber,
+        ifscCode: input.ifscCode ?? before.ifscCode,
+        gstin: input.gstin !== undefined ? input.gstin : before.gstin,
+        status: "pending",
+        rejectionReason: null,
+        submittedAt: new Date(),
+      },
+      db
+    );
+
+    const after = await vendorRepository.findVendorById(before.id, db);
+    await auditRepository.record(db, {
+      actorId: userId,
+      action: "vendor.resubmit",
+      entityType: "vendor",
+      entityId: before.id,
+      before: { status: before.status },
+      after: { status: after.status, businessName: after.businessName },
+    });
+    return after;
+  });
+
+  const statusToken = signOnboardingToken(
+    { phone: vendor.phone, kind: "vendor_status", userId, vendorId: vendor.id },
+    { expiresIn: "7d" }
+  );
+
+  return sendSuccess(res, {
+    message: "Application resubmitted. We will review it shortly.",
+    data: { vendor, statusToken },
+  });
+}
+
+async function getOnboardingStatus(req, res) {
+  const { vendorId, userId, phone } = req.onboarding;
+  const vendor = vendorId
+    ? await vendorRepository.findVendorById(vendorId)
+    : userId
+      ? await vendorRepository.findVendorByUserId(userId)
+      : null;
+  if (!vendor) throw new ApiError(404, "Vendor application not found");
+
+  const data = {
+    status: vendor.status,
+    vendorId: vendor.id,
+    businessName: vendor.businessName,
+    ownerName: vendor.ownerName,
+    categoryName: vendor.categoryName,
+    addressLine: vendor.addressLine,
+    locationCoords: vendor.locationCoords,
+    submittedAt: vendor.submittedAt || vendor.createdAt,
+    rejectionReason: vendor.rejectionReason || null,
+    storeCount: vendor.storeCount ?? 0,
+  };
+  if (vendor.status === "rejected") {
+    data.onboardingToken = signOnboardingToken({
+      phone,
+      kind: "vendor_resubmit",
+      userId: vendor.userId,
+      vendorId: vendor.id,
+    });
+  }
+  return sendSuccess(res, { message: "Application status fetched", data });
+}
+
+async function claimApprovedSession(req, res) {
+  const { vendorId, userId } = req.onboarding;
+  const tokens = await withTransaction(async (db) => {
+    const vendor = vendorId
+      ? await vendorRepository.findVendorById(vendorId, db)
+      : userId
+        ? await vendorRepository.findVendorByUserId(userId, db)
+        : null;
+    if (!vendor) throw new ApiError(404, "Vendor application not found");
+    if (vendor.status !== "active") {
+      throw new ApiError(409, "Your vendor application is not approved yet", [], "NOT_APPROVED");
+    }
+    const user = await authRepository.findUserById(vendor.userId, db);
+    if (!user || user.role !== "vendor" || !user.is_active) {
+      throw new ApiError(403, "Your vendor account is not active", [], "FORBIDDEN");
+    }
+    const sessionTokens = await sessionService.startSession(user, "vendor", req, db);
+    return { user: sanitizeUser(user), ...sessionTokens };
+  });
+
+  return sendSuccess(res, { message: "Signed in", data: tokens });
+}
+
+module.exports = {
+  list,
+  getById,
+  create,
+  update,
+  changeStatus,
+  uploadOnboardingFile,
+  resubmitOnboarding,
+  getOnboardingStatus,
+  claimApprovedSession,
+};

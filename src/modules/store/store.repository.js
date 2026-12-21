@@ -1,4 +1,5 @@
 const { query } = require("../../config/db");
+const storage = require("../../services/storage");
 const { toCamel, likePattern, updateById } = require("../../utils/rows");
 
 const defaultDb = { query };
@@ -15,21 +16,51 @@ const OPEN_NOW_SQL = `
 `;
 
 const STORE_SELECT = `
-  SELECT s.id, s.source_type, s.vendor_id, v.business_name AS vendor_name, v.status AS vendor_status,
+  SELECT s.id, s.source_type, s.vendor_id, v.business_name AS vendor_name, v.owner_name,
+         v.status AS vendor_status, v.category_name AS vendor_category_name,
          s.service_area_id, sa.name AS service_area_name,
-         s.name, s.phone, s.address_line,
+         s.name, s.phone, s.address_line, s.category_name, s.description, s.town,
+         s.delivery_radius_km::float8 AS delivery_radius_km,
+         s.temporarily_closed, s.temporary_close_reason, s.photo_keys,
          s.latitude::float8 AS latitude, s.longitude::float8 AS longitude,
          s.status, s.is_accepting_orders, ${OPEN_NOW_SQL} AS is_open_now,
          (SELECT string_agg(z.name, ', ' ORDER BY z.name)
           FROM store_service_zones ssz JOIN zones z ON z.id = ssz.zone_id
           WHERE ssz.store_id = s.id) AS zone_names,
          (SELECT COUNT(DISTINCT h.day_of_week)::int FROM store_hours h WHERE h.store_id = s.id) AS open_days,
+         COALESCE(
+           (SELECT json_agg(
+              json_build_object(
+                'dayOfWeek', h.day_of_week,
+                'opensAt', TO_CHAR(h.opens_at, 'HH24:MI'),
+                'closesAt', TO_CHAR(h.closes_at, 'HH24:MI')
+              ) ORDER BY h.day_of_week
+            )
+            FROM store_hours h
+            WHERE h.store_id = s.id),
+           '[]'::json
+         ) AS hours,
          (SELECT COUNT(*)::int FROM store_listings sl WHERE sl.store_id = s.id AND sl.is_active) AS active_listing_count,
          s.created_at, s.updated_at
   FROM stores s
   JOIN service_areas sa ON sa.id = s.service_area_id
   LEFT JOIN vendors v ON v.id = s.vendor_id
 `;
+
+function hydrateStore(row) {
+  const store = toCamel(row);
+  if (!store) return null;
+  const photoKeys = Array.isArray(store.photoKeys) ? store.photoKeys : [];
+  const { vendorCategoryName, ...rest } = store;
+  return {
+    ...rest,
+    categoryName: store.categoryName || vendorCategoryName || null,
+    town: store.town || store.serviceAreaName || null,
+    hours: Array.isArray(store.hours) ? store.hours : [],
+    photoKeys,
+    photos: photoKeys.map((key) => ({ key, url: storage.publicUrl(key) })),
+  };
+}
 
 async function listStores({ sourceType, status, serviceAreaId, vendorId, search, page, pageSize }) {
   const where = [];
@@ -53,13 +84,13 @@ async function listStores({ sourceType, status, serviceAreaId, vendorId, search,
     `${STORE_SELECT} ${whereSql} ORDER BY s.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length};`,
     params
   );
-  return { items: rows.rows.map(toCamel), total: (await totalQuery).rows[0].total };
+  return { items: rows.rows.map(hydrateStore), total: (await totalQuery).rows[0].total };
 }
 
 async function findStoreById(id, db = defaultDb, { lock = false } = {}) {
   if (lock) await db.query("SELECT id FROM stores WHERE id = $1 FOR UPDATE;", [id]);
   const result = await db.query(`${STORE_SELECT} WHERE s.id = $1;`, [id]);
-  return toCamel(result.rows[0]);
+  return hydrateStore(result.rows[0]);
 }
 
 async function createStore(store, db = defaultDb) {
@@ -84,10 +115,21 @@ async function createStore(store, db = defaultDb) {
 }
 
 async function updateStore(id, changes, db = defaultDb) {
-  return updateById(db, "stores", id, changes, {
+  const payload = { ...changes };
+  if (payload.photoKeys !== undefined) {
+    payload.photoKeys = JSON.stringify(payload.photoKeys);
+  }
+  return updateById(db, "stores", id, payload, {
     name: "name",
     phone: "phone",
     addressLine: "address_line",
+    categoryName: "category_name",
+    description: "description",
+    town: "town",
+    deliveryRadiusKm: "delivery_radius_km",
+    temporarilyClosed: "temporarily_closed",
+    temporaryCloseReason: "temporary_close_reason",
+    photoKeys: "photo_keys",
     latitude: "latitude",
     longitude: "longitude",
     status: "status",

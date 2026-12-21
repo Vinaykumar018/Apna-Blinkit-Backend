@@ -1,6 +1,7 @@
 const express = require("express");
 const controller = require("./listing.controller");
 const { body, query, idParam, pagination } = require("../../utils/schema");
+const { imageBody } = require("../../utils/image");
 
 // Money is integer paise: ₹56.50 is 5650.
 const paise = { type: "number", integer: true, min: 1, max: 10000000 };
@@ -55,6 +56,14 @@ adminStoreRouter.post("/", idParam("id"), body(createFields), controller.create)
 const vendorRouter = express.Router();
 vendorRouter.get("/", listFilters, controller.listMine);
 vendorRouter.patch("/:id", idParam("id"), body(vendorUpdateFields, { partial: true }), controller.updateMine);
+vendorRouter.delete("/:id", idParam("id"), controller.removeMine);
+vendorRouter.post("/:id/images", idParam("id"), imageBody, controller.addMyImage);
+vendorRouter.delete(
+  "/:id/images",
+  idParam("id"),
+  query({ key: { type: "string", required: true, max: 500 } }),
+  controller.removeMyImage
+);
 
 const vendorStoreRouter = express.Router({ mergeParams: true });
 vendorStoreRouter.post("/", idParam("id"), body(vendorCreateFields), controller.createMine);

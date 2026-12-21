@@ -23,6 +23,17 @@ router.get("/", query(pagination), async (req, res) => {
   });
 });
 
+router.patch("/:id/read", idParam("id"), async (req, res) => {
+  const item = await repo.markRead(req.user, req.params.id);
+  if (!item) throw new ApiError(404, "Notification not found");
+  return sendSuccess(res, { message: "Notification marked as read", data: item });
+});
+
+router.post("/read-all", async (req, res) => {
+  const updatedCount = await repo.markAllRead(req.user);
+  return sendSuccess(res, { message: "All notifications marked as read", data: { updatedCount } });
+});
+
 router.put("/devices", body({
   token: { type: "string", required: true, max: 255, pattern: /^(?:Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/ },
 }), async (req, res) => {

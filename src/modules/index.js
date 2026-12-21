@@ -18,6 +18,10 @@ const cartRouter = require("./cart/cart.router");
 const order = require("./order/order.router");
 const deliveryRouter = require("./delivery/delivery.router");
 const notifications = require("./notification/notification.router");
+const offer = require("./offer/offer.router");
+const finance = require("./finance/finance.router");
+const vendorGrowth = require("./vendorGrowth/vendorGrowth.router");
+const vendorOperations = require("./vendorOperations/vendorOperations.router");
 
 const router = express.Router();
 const superAdmin = requireRoles("super_admin");
@@ -50,6 +54,7 @@ router.use("/admin/users", superAdminOnly(user.adminRouter));
 router.use("/admin/categories", superAdminOnly(category.adminRouter));
 router.use("/admin/products", superAdminOnly(product.adminRouter));
 router.use("/admin/variants", superAdminOnly(product.variantAdminRouter));
+router.use("/admin/offers", superAdminOnly(offer.adminRouter));
 router.use("/admin", adminRouter);
 
 // Customer app.
@@ -59,11 +64,26 @@ router.use("/customer/checkout", requireRoles("customer"), order.checkoutRouter)
 router.use("/customer/orders", requireRoles("customer"), order.customerRouter);
 
 // Vendor app.
+router.use("/vendor/onboarding", vendor.onboardingRouter);
 router.use("/vendor/stores/:id/listings", requireRoles("vendor"), listing.vendorStoreRouter);
+router.use("/vendor/stores/:id/offers", requireRoles("vendor"), offer.vendorStoreRouter);
 router.use("/vendor/stores", requireRoles("vendor"), store.vendorRouter);
 router.use("/vendor/listings/:id/stock-movements", requireRoles("vendor"), inventory.vendorListingRouter);
 router.use("/vendor/listings", requireRoles("vendor"), listing.vendorRouter);
+router.use("/vendor/offers", requireRoles("vendor"), offer.vendorRouter);
 router.use("/vendor/orders", requireRoles("vendor"), order.vendorRouter);
+router.use("/vendor/bank-account", requireRoles("vendor"), finance.bankRouter);
+router.use("/vendor/earnings", requireRoles("vendor"), finance.earningsRouter);
+router.use("/vendor/transactions", requireRoles("vendor"), finance.transactionsRouter);
+router.use("/vendor/settlements", requireRoles("vendor"), finance.settlementsRouter);
+router.use("/vendor/catalog", requireRoles("vendor"), vendorGrowth.catalogRouter);
+router.use("/vendor/product-requests", requireRoles("vendor"), vendorGrowth.productRequestsRouter);
+router.use("/vendor/stores/:id/categories", requireRoles("vendor"), vendorGrowth.storeCategoriesRouter);
+router.use("/vendor/stores/:id/analytics", requireRoles("vendor"), vendorGrowth.storeAnalyticsRouter);
+router.use("/vendor/stores/:id/reviews", requireRoles("vendor"), vendorOperations.storeReviewsRouter);
+router.use("/vendor/reviews", requireRoles("vendor"), vendorOperations.reviewsRouter);
+router.use("/vendor/support/tickets", requireRoles("vendor"), vendorOperations.supportRouter);
+router.use("/vendor/stores/:id/staff", requireRoles("vendor"), vendorOperations.storeStaffRouter);
 
 // Public reads for the customer app.
 router.use("/service-areas", serviceArea.publicRouter);

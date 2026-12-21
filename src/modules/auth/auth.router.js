@@ -31,6 +31,7 @@ router.post("/password/reset", authLimiter, v.validateResetPassword, controller.
 // The signed-in user.
 router.get("/me", authenticate, controller.me);
 router.patch("/me", authenticate, v.validateUpdateMe, controller.updateMe);
+router.patch("/me/preferences", authenticate, v.validateUpdatePreferences, controller.updateMyPreferences);
 router.post("/password/change", authenticate, authLimiter, v.validateChangePassword, controller.changePassword);
 router.post("/phone/verify/request", authenticate, otpLimiter, controller.requestPhoneVerification);
 router.post("/phone/verify", authenticate, authLimiter, v.validateVerifyPhone, controller.verifyPhone);

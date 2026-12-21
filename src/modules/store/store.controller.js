@@ -1,8 +1,11 @@
+const crypto = require("node:crypto");
 const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
 const { withTransaction } = require("../../config/db");
 const { pageMeta } = require("../../utils/rows");
+const storage = require("../../services/storage");
 const auditRepository = require("../audit/audit.repository");
+const authRepository = require("../auth/auth.repository");
 const serviceAreaRepository = require("../serviceArea/serviceArea.repository");
 const vendorRepository = require("../vendor/vendor.repository");
 const storeRepository = require("./store.repository");
@@ -182,7 +185,13 @@ async function setAccepting(req, res) {
         throw new ApiError(409, "The store's vendor is not active");
       }
     }
-    await storeRepository.updateStore(before.id, { isAcceptingOrders }, db);
+    await storeRepository.updateStore(
+      before.id,
+      isAcceptingOrders
+        ? { isAcceptingOrders: true, temporarilyClosed: false, temporaryCloseReason: null }
+        : { isAcceptingOrders: false },
+      db
+    );
   });
   return sendSuccess(res, {
     message: isAcceptingOrders ? "Store is taking orders" : "Store has paused orders",
@@ -201,6 +210,13 @@ async function currentVendor(req) {
   return vendor;
 }
 
+async function assertMyStore(req) {
+  const vendor = await currentVendor(req);
+  const store = await storeRepository.findStoreById(req.params.id);
+  if (!store || store.vendorId !== vendor.id) throw new ApiError(404, "Store not found");
+  return { vendor, store };
+}
+
 async function listMine(req, res) {
   const vendor = await currentVendor(req);
   const { items } = await storeRepository.listStores({ vendorId: vendor.id, page: 1, pageSize: 100 });
@@ -209,11 +225,124 @@ async function listMine(req, res) {
 
 /** A vendor pauses or resumes orders for one of their own stores. */
 async function setMyAccepting(req, res) {
-  const vendor = await currentVendor(req);
-  const store = await storeRepository.findStoreById(req.params.id);
-  // Someone else's store looks the same as a missing one.
-  if (!store || store.vendorId !== vendor.id) throw new ApiError(404, "Store not found");
+  await assertMyStore(req);
   return setAccepting(req, res);
+}
+
+/** A vendor updates their own store profile, timings, radius, or temporary closure. */
+async function updateMine(req, res) {
+  const { vendor } = await assertMyStore(req);
+  const { hours, ownerName, ...storeChanges } = req.body;
+
+  if (hours !== undefined) {
+    for (const day of hours) {
+      if (day.closesAt <= day.opensAt) {
+        throw fieldError("hours", `Closing time must be after opening time (day ${day.dayOfWeek})`);
+      }
+    }
+    if (new Set(hours.map((day) => day.dayOfWeek)).size !== hours.length) {
+      throw fieldError("hours", "Each day can appear only once");
+    }
+  }
+
+  const store = await changeStore(req, "store.vendor_update", async (before, db) => {
+    const nextStoreChanges = { ...storeChanges };
+    if (hours !== undefined && hours.length === 0 && before.status === "active") {
+      throw new ApiError(409, "An active store must keep at least one open day");
+    }
+    if (nextStoreChanges.temporarilyClosed === true) {
+      nextStoreChanges.isAcceptingOrders = false;
+    } else if (nextStoreChanges.temporarilyClosed === false && nextStoreChanges.temporaryCloseReason === undefined) {
+      nextStoreChanges.temporaryCloseReason = null;
+    }
+
+    if (nextStoreChanges.isAcceptingOrders === true) {
+      if (before.status !== "active") {
+        throw new ApiError(409, "Only an active store can take orders");
+      }
+      if (before.sourceType === "partner_store" && before.vendorStatus !== "active") {
+        throw new ApiError(409, "The store's vendor is not active");
+      }
+      nextStoreChanges.temporarilyClosed = false;
+      nextStoreChanges.temporaryCloseReason = null;
+    }
+
+    if (ownerName !== undefined) {
+      await vendorRepository.updateVendor(vendor.id, { ownerName }, db);
+      if (vendor.userId) {
+        await authRepository.updateProfile(vendor.userId, { name: ownerName }, db);
+      }
+    }
+
+    await storeRepository.updateStore(before.id, nextStoreChanges, db);
+    if (hours !== undefined) {
+      await storeRepository.replaceHours(before.id, hours, db);
+    }
+  });
+
+  return sendSuccess(res, { message: "Store updated", data: store });
+}
+
+const MAX_STORE_PHOTOS = 5;
+
+/** Upload and attach a store photo (max 5 per store). */
+async function addMyPhoto(req, res) {
+  await assertMyStore(req);
+  const { body, contentType, extension } = req.image;
+  const key = `store-photos/${req.params.id}/${Date.now()}-${crypto.randomBytes(6).toString("hex")}.${extension}`;
+  let uploaded = false;
+
+  try {
+    const store = await withTransaction(async (db) => {
+      const before = await withDetails(await getStoreOr404(req.params.id, db, { lock: true }), db);
+      const currentKeys = Array.isArray(before.photoKeys) ? before.photoKeys : [];
+      if (currentKeys.length >= MAX_STORE_PHOTOS) {
+        throw new ApiError(409, `A store can have at most ${MAX_STORE_PHOTOS} photos`, [], "MAX_PHOTOS_REACHED");
+      }
+      await storage.upload({ key, body, contentType });
+      uploaded = true;
+
+      const nextKeys = [...currentKeys, key];
+      await storeRepository.updateStore(before.id, { photoKeys: nextKeys }, db);
+      const after = await withDetails(await storeRepository.findStoreById(before.id, db), db);
+      await auditRepository.record(db, {
+        actorId: req.user.id,
+        action: "store.photo.add",
+        entityType: "store",
+        entityId: before.id,
+        before: { photoKeys: currentKeys },
+        after: { photoKeys: nextKeys },
+      });
+      return after;
+    });
+
+    return sendSuccess(res, {
+      statusCode: 201,
+      message: "Store photo uploaded",
+      data: { key, url: storage.publicUrl(key), store },
+    });
+  } catch (err) {
+    if (uploaded) await storage.removeQuietly(key);
+    throw err;
+  }
+}
+
+/** Remove an uploaded store photo by storage key. */
+async function removeMyPhoto(req, res) {
+  await assertMyStore(req);
+  const photoKey = req.validQuery.key;
+
+  const store = await changeStore(req, "store.photo.remove", async (before, db) => {
+    const currentKeys = Array.isArray(before.photoKeys) ? before.photoKeys : [];
+    if (!currentKeys.includes(photoKey)) {
+      throw new ApiError(404, "Store photo not found");
+    }
+    const nextKeys = currentKeys.filter((item) => item !== photoKey);
+    await storeRepository.updateStore(before.id, { photoKeys: nextKeys }, db);
+  });
+
+  await storage.removeQuietly(photoKey);
+  return sendSuccess(res, { message: "Store photo removed", data: store });
 }
 
 module.exports = {
@@ -227,4 +356,7 @@ module.exports = {
   setAccepting,
   listMine,
   setMyAccepting,
+  updateMine,
+  addMyPhoto,
+  removeMyPhoto,
 };

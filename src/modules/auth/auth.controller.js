@@ -9,10 +9,12 @@
  * Each app signs in only its own users ("app": customer | vendor | rider; the
  * admin panel uses POST /admin/login). Sessions: see session.service.js.
  */
+const crypto = require("node:crypto");
 const bcrypt = require("bcryptjs");
 const ApiError = require("../../utils/ApiError");
 const { sendSuccess } = require("../../utils/apiResponse");
 const { withTransaction } = require("../../config/db");
+const { signOnboardingToken, verifyOnboardingToken } = require("../../utils/jwt");
 const auditRepository = require("../audit/audit.repository");
 const vendorRepository = require("../vendor/vendor.repository");
 const riderRepository = require("../rider/rider.repository");
@@ -46,10 +48,56 @@ async function assertPhoneAndEmailFree(phone, email, db) {
 }
 
 /** Why an account that knows its password still cannot sign in. */
-async function inactiveAccountError(user) {
+async function inactiveAccountError(user, { includeResubmitToken = false } = {}) {
   let status = null;
   if (user.role === "vendor") {
-    status = (await vendorRepository.findVendorByUserId(user.id))?.status || "pending";
+    const vendor = await vendorRepository.findVendorByUserId(user.id);
+    status = vendor?.status || "pending";
+    if (status === "pending" || status === "rejected") {
+      const detail = {
+        status,
+        businessName: vendor?.businessName ?? null,
+        ownerName: vendor?.ownerName ?? null,
+        categoryName: vendor?.categoryName ?? null,
+        addressLine: vendor?.addressLine ?? null,
+        locationCoords: vendor?.locationCoords ?? null,
+        submittedAt: vendor?.submittedAt ?? vendor?.createdAt ?? null,
+        rejectionReason: vendor?.rejectionReason ?? null,
+      };
+      if (includeResubmitToken && vendor) {
+        detail.statusToken = signOnboardingToken(
+          {
+            phone: user.phone,
+            kind: "vendor_status",
+            userId: user.id,
+            vendorId: vendor.id,
+          },
+          { expiresIn: "7d" }
+        );
+        if (status === "rejected") {
+          detail.onboardingToken = signOnboardingToken({
+            phone: user.phone,
+            kind: "vendor_resubmit",
+            userId: user.id,
+            vendorId: vendor.id,
+          });
+        }
+      }
+      if (status === "pending") {
+        return new ApiError(
+          403,
+          "Your registration is waiting for approval. We will let you know once it is approved.",
+          [detail],
+          "ACCOUNT_PENDING"
+        );
+      }
+      return new ApiError(
+        403,
+        vendor?.rejectionReason || "Your registration was not approved. Please update your details and resubmit.",
+        [detail],
+        "ACCOUNT_REJECTED"
+      );
+    }
   } else if (user.role === "delivery_partner") {
     status = (await riderRepository.findById(user.id))?.status || "pending";
   }
@@ -69,11 +117,11 @@ async function inactiveAccountError(user) {
  * Checks that run after the user has proved who they are (password or code):
  * the account belongs to this app and is allowed to sign in.
  */
-async function assertCanSignIn(user, app) {
+async function assertCanSignIn(user, app, options) {
   if (user.role !== APP_ROLES[app]) {
     throw new ApiError(403, "This account cannot sign in to this app.", [], "WRONG_APP");
   }
-  if (!user.is_active) throw await inactiveAccountError(user);
+  if (!user.is_active) throw await inactiveAccountError(user, options);
 }
 
 async function checkPassword(user, password) {
@@ -114,16 +162,68 @@ async function registerCustomer(req, res) {
 
 /** A shop owner applies; the Super Admin approves the vendor before sign-in. */
 async function registerVendor(req, res) {
-  const { name, phone, email = null, password, businessName, gstin = null } = req.body;
-  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const {
+    name,
+    phone,
+    email = null,
+    password,
+    onboardingToken,
+    businessName,
+    gstin = null,
+    categoryName = null,
+    addressLine = null,
+    locationCoords = null,
+    storePhotoKeys = [],
+    aadhaarDocKey = null,
+    businessProofDocKey = null,
+    bankAccountNumber = null,
+    ifscCode = null,
+  } = req.body;
+
+  let verifiedByOtp = false;
+  if (onboardingToken) {
+    try {
+      const decoded = verifyOnboardingToken(onboardingToken);
+      if (decoded.kind !== "vendor_register" || decoded.phone !== phone) {
+        throw new Error("Onboarding token mismatch");
+      }
+      verifiedByOtp = true;
+    } catch {
+      throw new ApiError(401, "Your OTP verification expired. Verify your mobile number again.", [], "INVALID_ONBOARDING_TOKEN");
+    }
+  } else if (!password) {
+    throw fieldError("password", "password is required");
+  }
+
+  const secret = password || crypto.randomBytes(32).toString("hex");
+  const passwordHash = await bcrypt.hash(secret, BCRYPT_ROUNDS);
   const result = await withTransaction(async (db) => {
     await assertPhoneAndEmailFree(phone, email, db);
     const user = await authRepository.createUser(
       { name, phone, email, passwordHash, role: "vendor", isActive: false },
       db
     );
+    if (verifiedByOtp) {
+      await authRepository.markPhoneVerified(user.id, db);
+    }
     const vendorId = await vendorRepository.createVendor(
-      { userId: user.id, businessName, ownerName: name, phone, email, gstin },
+      {
+        userId: user.id,
+        businessName,
+        ownerName: name,
+        phone,
+        email,
+        gstin,
+        categoryName,
+        addressLine,
+        locationCoords,
+        storePhotoKeys,
+        aadhaarDocKey,
+        businessProofDocKey,
+        bankAccountNumber,
+        ifscCode,
+        submittedAt: new Date(),
+      },
       db
     );
     await auditRepository.record(db, {
@@ -131,9 +231,16 @@ async function registerVendor(req, res) {
       action: "vendor.register",
       entityType: "vendor",
       entityId: vendorId,
-      after: { businessName, phone },
+      after: { businessName, phone, categoryName },
     });
-    return { user: sanitizeUser(user), vendor: await vendorRepository.findVendorById(vendorId, db) };
+    const vendor = await vendorRepository.findVendorById(vendorId, db);
+    const statusToken = verifiedByOtp
+      ? signOnboardingToken(
+          { phone: user.phone, kind: "vendor_status", userId: user.id, vendorId },
+          { expiresIn: "7d" }
+        )
+      : undefined;
+    return { user: sanitizeUser(user), vendor, ...(statusToken ? { statusToken } : {}) };
   });
   return sendSuccess(res, {
     statusCode: 201,
@@ -234,6 +341,15 @@ async function updateMe(req, res) {
   return sendSuccess(res, { message: "Profile updated", data: await profileOf(user) });
 }
 
+async function updateMyPreferences(req, res) {
+  const { preferredLanguage, notificationsEnabled } = req.body;
+  const user = await authRepository.updatePreferences(req.user.id, {
+    preferredLanguage,
+    notificationsEnabled,
+  });
+  return sendSuccess(res, { message: "Preferences updated", data: await profileOf(user) });
+}
+
 /** Change password; every other device is signed out. */
 async function changePassword(req, res) {
   const { currentPassword, newPassword } = req.body;
@@ -255,21 +371,33 @@ const CODE_SENT_MESSAGE = "If this number has an account, a code has been sent t
 
 /** Send a sign-in or password-reset code. Never reveals whether the number is registered. */
 async function requestOtp(req, res) {
-  const { phone, purpose } = req.body;
+  const { phone, purpose, app } = req.body;
   const user = await authRepository.findUserByPhone(phone);
   if (!otpService.isEnabled()) {
     await otpService.send(phone, purpose); // throws the "not available" error
   }
-  if (user) await otpService.send(phone, purpose);
+  if (user || (purpose === "login" && app === "vendor")) {
+    await otpService.send(phone, purpose);
+  }
   return sendSuccess(res, { message: CODE_SENT_MESSAGE });
 }
 
 async function loginWithOtp(req, res) {
   const { phone, code, app } = req.body;
   const valid = await otpService.verify(phone, "login", code);
-  const user = valid ? await authRepository.findUserByPhone(phone) : null;
-  if (!user) throw new ApiError(401, "The code is wrong or has expired", [], "INVALID_CODE");
-  await assertCanSignIn(user, app);
+  if (!valid) throw new ApiError(401, "The code is wrong or has expired", [], "INVALID_CODE");
+  const user = await authRepository.findUserByPhone(phone);
+  if (!user) {
+    if (app === "vendor") {
+      const onboardingToken = signOnboardingToken({ phone, kind: "vendor_register" });
+      return sendSuccess(res, {
+        message: "Phone verified. Complete your store registration.",
+        data: { isNewUser: true, phone, onboardingToken },
+      });
+    }
+    throw new ApiError(401, "The code is wrong or has expired", [], "INVALID_CODE");
+  }
+  await assertCanSignIn(user, app, { includeResubmitToken: true });
   const tokens = await withTransaction(async (db) => {
     await authRepository.markPhoneVerified(user.id, db);
     return sessionService.startSession(user, app, req, db);
@@ -322,6 +450,7 @@ module.exports = {
   revokeOneSession,
   me,
   updateMe,
+  updateMyPreferences,
   changePassword,
   requestOtp,
   loginWithOtp,

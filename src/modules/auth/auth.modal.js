@@ -19,6 +19,8 @@ function sanitizeUser(user) {
     role: user.role,
     isActive: user.is_active,
     phoneVerified: Boolean(user.phone_verified_at),
+    preferredLanguage: user.preferred_language || "English",
+    notificationsEnabled: user.notifications_enabled ?? true,
     lastLoginAt: user.last_login_at || null,
     createdAt: user.created_at,
   };

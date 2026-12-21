@@ -52,6 +52,19 @@ async function updateProfile(id, { name, email }, db = defaultDb) {
   return result.rows[0] || null;
 }
 
+async function updatePreferences(id, { preferredLanguage, notificationsEnabled }, db = defaultDb) {
+  const result = await db.query(
+    `
+      UPDATE users
+      SET preferred_language = COALESCE($2, preferred_language),
+          notifications_enabled = COALESCE($3, notifications_enabled)
+      WHERE id = $1 RETURNING *;
+    `,
+    [id, preferredLanguage ?? null, notificationsEnabled ?? null]
+  );
+  return result.rows[0] || null;
+}
+
 async function setPassword(id, passwordHash, db = defaultDb) {
   await db.query("UPDATE users SET password_hash = $2, password_changed_at = NOW() WHERE id = $1;", [id, passwordHash]);
 }
@@ -222,6 +235,7 @@ module.exports = {
   findUserById,
   createUser,
   updateProfile,
+  updatePreferences,
   setPassword,
   markPhoneVerified,
   touchLastLogin,
