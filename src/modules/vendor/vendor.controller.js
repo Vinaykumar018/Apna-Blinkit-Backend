@@ -156,7 +156,7 @@ async function resubmitOnboarding(req, res) {
         locationCoords: input.locationCoords !== undefined ? input.locationCoords : before.locationCoords,
         storePhotoKeys: input.storePhotoKeys ?? before.storePhotoKeys,
         aadhaarDocKey: input.aadhaarDocKey ?? before.aadhaarDocKey,
-        businessProofDocKey: input.businessProofDocKey ?? before.businessProofDocKey,
+        businessProofKey: input.businessProofDocKey ?? before.businessProofKey,
         bankAccountNumber: input.bankAccountNumber ?? before.bankAccountNumber,
         ifscCode: input.ifscCode ?? before.ifscCode,
         gstin: input.gstin !== undefined ? input.gstin : before.gstin,
