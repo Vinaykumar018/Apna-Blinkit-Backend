@@ -63,8 +63,9 @@ router.use("/customer/cart", requireRoles("customer"), cartRouter);
 router.use("/customer/checkout", requireRoles("customer"), order.checkoutRouter);
 router.use("/customer/orders", requireRoles("customer"), order.customerRouter);
 
-// Vendor onboarding (runs before a full vendor session exists; guarded by signed onboarding JWT).
+// Vendor and rider onboarding (runs before a full session exists; guarded by signed onboarding JWT).
 router.use("/auth/vendor/onboarding", vendor.onboardingRouter);
+router.use("/auth/rider/onboarding", rider.onboardingRouter);
 
 // Vendor app.
 router.use("/vendor/stores/:id/listings", requireRoles("vendor"), listing.vendorStoreRouter);

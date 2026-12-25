@@ -43,6 +43,19 @@ async function listAssigned(req, res) {
   });
 }
 
+async function getMyTaskById(req, res) {
+  const task = await repo.findTask(req.params.id);
+  if (!task || task.riderId !== req.user.id) {
+    throw new ApiError(404, "Delivery task not found");
+  }
+  return sendSuccess(res, { message: "Delivery task fetched", data: task });
+}
+
+async function getPerformance(req, res) {
+  const data = await repo.getRiderPerformance(req.user.id, req.validQuery.period);
+  return sendSuccess(res, { message: "Performance stats fetched", data });
+}
+
 async function accept(req, res) {
   const task = await service.accept(req.params.id, req.user.id);
   return sendSuccess(res, { message: "Delivery task accepted", data: task });
@@ -114,7 +127,8 @@ async function recordCod(req, res) {
 }
 
 module.exports = {
-  health, list, getById, assign, listAssigned, accept, reject, pickup, deliver,
+  health, list, getById, assign, listAssigned, getMyTaskById, getPerformance,
+  accept, reject, pickup, deliver,
   reportException, listExceptions, resumeException, getReturn, confirmReturn, recordCod,
   listRecoverableAssignments, recoverAssignment,
 };

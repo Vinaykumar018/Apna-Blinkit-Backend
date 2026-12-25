@@ -2,7 +2,7 @@
 const { body } = require("../../utils/schema");
 const ApiError = require("../../utils/ApiError");
 const { PUBLIC_APPS } = require("./auth.modal");
-const { profileFields: riderProfileFields } = require("../rider/rider.router");
+const { VEHICLE_TYPES, onboardingExtraFields } = require("../rider/rider.router");
 
 const EMAIL = {
   type: "string",
@@ -59,7 +59,17 @@ const validateRegisterVendor = body({
   },
 });
 
-const validateRegisterRider = body({ ...account, ...riderProfileFields });
+const validateRegisterRider = body({
+  name: account.name,
+  phone: account.phone,
+  email: account.email,
+  password: { type: "password" },
+  onboardingToken: { type: "string", max: 1000 },
+  serviceAreaId: { type: "uuid", nullable: true },
+  vehicleType: { type: "enum", values: VEHICLE_TYPES, required: true },
+  vehicleNumber: { type: "string", nullable: true, max: 20, uppercase: true },
+  ...onboardingExtraFields,
+});
 
 const credentials = {
   phone: { type: "phone" },

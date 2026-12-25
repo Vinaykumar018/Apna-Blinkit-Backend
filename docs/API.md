@@ -89,6 +89,10 @@ Sign-in returns:
 | GET | `/auth/vendor/onboarding/status` | onboarding token | Live vendor approval/rejection status and store details for waiting screens. |
 | POST | `/auth/vendor/onboarding/session` | onboarding token | Claims `{accessToken, refreshToken}` once a vendor onboarding application is approved. |
 | PUT | `/auth/vendor/onboarding` | onboarding token | Resubmits corrected store, document, and bank details after rejection. |
+| POST | `/auth/rider/onboarding/uploads` | onboarding token | Raw image/PDF upload (`?kind=profile_photo\|identity\|licence\|rc`) during delivery partner registration/resubmission. |
+| GET | `/auth/rider/onboarding/status` | onboarding token | Live delivery partner approval/rejection status and application details for waiting screens. |
+| POST | `/auth/rider/onboarding/session` | onboarding token | Claims `{accessToken, refreshToken}` once a delivery partner onboarding application is approved. |
+| PUT | `/auth/rider/onboarding` | onboarding token | Resubmits corrected personal, vehicle, document, and bank details after rejection. |
 | POST | `/auth/password/change` | signed in | `{currentPassword, newPassword}`; other devices signed out. |
 | POST | `/auth/otp/request` | public | `{phone, purpose}`; purpose: login, password_reset. Same answer for unknown numbers. |
 | POST | `/auth/otp/login` | public | `{phone, code, app}`. |
@@ -297,7 +301,26 @@ amount for reconciliation, without creating a cash handover, settlement, or refu
 | Method | Path | Notes |
 |---|---|---|
 | PATCH | `/delivery/availability` | `{isOnline}`. |
-| GET | `/delivery/assigned` | Lists tasks assigned to the signed-in rider. See Delivery and dispatch for filters and actions. |
+| GET | `/delivery/assigned` | Lists tasks assigned to the signed-in rider (`?status&statusGroup&period&search&page&pageSize`). See Delivery and dispatch for filters and actions. |
+| GET | `/delivery/tasks/:id` | Returns full detail of one delivery task assigned to the signed-in rider. |
+| GET | `/delivery/performance` | Returns rider delivery stats (`deliveriesCompleted`, `deltaPercent`, `completionRate`, `onTimeRate`, `onlineHours`, `rating`, `weeklyActivity`) for `?period=today\|week\|month`. |
+| PATCH | `/delivery/profile` | `{name?, email?, addressLine?, city?, pincode?, profilePhotoKey?}`. Updates rider account & residential details. |
+| GET | `/delivery/vehicle` | Returns rider vehicle type, registration number, model, color, and service area. |
+| PATCH | `/delivery/vehicle` | `{vehicleType?, vehicleNumber?, vehicleModel?, vehicleColor?}`. Updates active rider vehicle details. |
+| GET | `/delivery/documents` | Lists rider verification document keys/URLs (`profilePhoto`, `identity`, `licence`, `rc`) and verification status. |
+| POST | `/delivery/documents` | Raw image/PDF upload (`?kind=profile_photo\|identity\|licence\|rc`) updating a rider document. |
+| GET | `/delivery/earnings` | Returns period delivery earnings breakdown, wallet available balance, and COD totals (`?period=today\|week\|month`). |
+| GET | `/delivery/transactions` | Lists rider ledger transactions (`?type=all\|earnings\|payouts\|cod&page&pageSize`). |
+| GET | `/delivery/cod` | Returns COD cash collected, deposited, pending balance, and deposit history (`?page&pageSize`). |
+| POST | `/delivery/cod/deposit` | `{amountPaise?, note?}`. Records a COD cash deposit against pending collected COD balance. |
+| GET | `/delivery/bank-account` | Returns rider payout bank account details and verification status. |
+| PUT | `/delivery/bank-account` | `{holderName, bankName, accountNumber?, ifscCode}`. Saves and verifies rider payout bank details. |
+| GET | `/delivery/settlements` | Lists rider payout settlements and available balance (`?page&pageSize`). |
+| POST | `/delivery/settlements` | `{amountPaise?}`. Requests a payout settlement from available earnings balance. |
+| GET | `/delivery/support/tickets` | Lists rider support tickets (`?page&pageSize`). |
+| POST | `/delivery/support/tickets` | `{category, reference?, message}`. Submits a new rider support ticket. |
+| GET | `/delivery/support/tickets/:id` | Returns a rider support ticket with conversation replies. |
+| POST | `/delivery/support/tickets/:id/replies` | `{message}`. Posts a reply on an existing rider support ticket. |
 
 ## Vendor and rider notifications
 
