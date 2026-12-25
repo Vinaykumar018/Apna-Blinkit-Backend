@@ -99,7 +99,55 @@ async function inactiveAccountError(user, { includeResubmitToken = false } = {})
       );
     }
   } else if (user.role === "delivery_partner") {
-    status = (await riderRepository.findById(user.id))?.status || "pending";
+    const rider = await riderRepository.findById(user.id);
+    status = rider?.status || "pending";
+    if (status === "pending" || status === "rejected") {
+      const detail = {
+        status,
+        riderId: rider?.id ?? user.id,
+        name: rider?.name ?? user.name,
+        serviceAreaId: rider?.serviceAreaId ?? null,
+        serviceAreaName: rider?.serviceAreaName ?? null,
+        addressLine: rider?.addressLine ?? null,
+        city: rider?.city ?? null,
+        pincode: rider?.pincode ?? null,
+        vehicleType: rider?.vehicleType ?? null,
+        vehicleNumber: rider?.vehicleNumber ?? null,
+        submittedAt: rider?.submittedAt ?? rider?.createdAt ?? null,
+        rejectionReason: rider?.rejectionReason ?? null,
+      };
+      if (includeResubmitToken) {
+        detail.statusToken = signOnboardingToken(
+          {
+            phone: user.phone,
+            kind: "rider_status",
+            userId: user.id,
+          },
+          { expiresIn: "7d" }
+        );
+        if (status === "rejected") {
+          detail.onboardingToken = signOnboardingToken({
+            phone: user.phone,
+            kind: "rider_resubmit",
+            userId: user.id,
+          });
+        }
+      }
+      if (status === "pending") {
+        return new ApiError(
+          403,
+          "Your registration is waiting for approval. We will let you know once it is approved.",
+          [detail],
+          "ACCOUNT_PENDING"
+        );
+      }
+      return new ApiError(
+        403,
+        rider?.rejectionReason || "Your registration was not approved. Please update your details and resubmit.",
+        [detail],
+        "ACCOUNT_REJECTED"
+      );
+    }
   }
   if (status === "pending") {
     return new ApiError(403, "Your registration is waiting for approval. We will let you know once it is approved.", [], "ACCOUNT_PENDING");
@@ -251,10 +299,60 @@ async function registerVendor(req, res) {
 
 /** A rider applies for a town; the Super Admin approves them before sign-in. */
 async function registerRider(req, res) {
-  const { name, phone, email = null, password, serviceAreaId, vehicleType, vehicleNumber = null } = req.body;
-  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const {
+    name,
+    phone,
+    email = null,
+    password,
+    onboardingToken,
+    serviceAreaId: requestedAreaId = null,
+    vehicleType,
+    vehicleNumber = null,
+    addressLine = null,
+    city = null,
+    pincode = null,
+    profilePhotoKey = null,
+    identityDocKey = null,
+    licenceDocKey = null,
+    rcDocKey = null,
+    bankAccountHolder = null,
+    bankAccountNumber = null,
+    ifscCode = null,
+    bankName = null,
+  } = req.body;
+
+  let verifiedByOtp = false;
+  if (onboardingToken) {
+    try {
+      const decoded = verifyOnboardingToken(onboardingToken);
+      if (decoded.kind !== "rider_register" || decoded.phone !== phone) {
+        throw new Error("Onboarding token mismatch");
+      }
+      verifiedByOtp = true;
+    } catch {
+      throw new ApiError(401, "Your OTP verification expired. Verify your mobile number again.", [], "INVALID_ONBOARDING_TOKEN");
+    }
+  } else if (!password) {
+    throw fieldError("password", "password is required");
+  }
+
+  let serviceAreaId = requestedAreaId;
+  if (!serviceAreaId && !verifiedByOtp) {
+    throw fieldError("serviceAreaId", "serviceAreaId is required");
+  }
+
+  const secret = password || crypto.randomBytes(32).toString("hex");
+  const passwordHash = await bcrypt.hash(secret, BCRYPT_ROUNDS);
   const result = await withTransaction(async (db) => {
-    if (!(await serviceAreaRepository.findAreaById(serviceAreaId, db))) {
+    if (!serviceAreaId && verifiedByOtp) {
+      const activeAreas = await serviceAreaRepository.listAreas({ activeOnly: true });
+      const pool = activeAreas.length ? activeAreas : await serviceAreaRepository.listAreas();
+      const matched = city
+        ? pool.find((area) => area.name.toLowerCase() === city.trim().toLowerCase())
+        : null;
+      serviceAreaId = (matched || pool[0])?.id || null;
+    }
+    if (!serviceAreaId || !(await serviceAreaRepository.findAreaById(serviceAreaId, db))) {
       throw fieldError("serviceAreaId", "Service area not found");
     }
     await assertPhoneAndEmailFree(phone, email, db);
@@ -262,15 +360,48 @@ async function registerRider(req, res) {
       { name, phone, email, passwordHash, role: "delivery_partner", isActive: false },
       db
     );
-    await riderRepository.createProfile({ userId: user.id, serviceAreaId, vehicleType, vehicleNumber }, db);
+    if (verifiedByOtp) {
+      await authRepository.markPhoneVerified(user.id, db);
+    }
+    await riderRepository.createProfile(
+      {
+        userId: user.id,
+        serviceAreaId,
+        vehicleType,
+        vehicleNumber,
+        addressLine,
+        city,
+        pincode,
+        profilePhotoKey,
+        identityDocKey,
+        licenceDocKey,
+        rcDocKey,
+        bankAccountHolder,
+        bankAccountNumber,
+        ifscCode,
+        bankName,
+        submittedAt: new Date(),
+      },
+      db
+    );
     await auditRepository.record(db, {
       actorId: user.id,
       action: "delivery_partner.register",
       entityType: "delivery_partner",
       entityId: user.id,
-      after: { serviceAreaId, vehicleType },
+      after: { serviceAreaId, vehicleType, city },
     });
-    return { user: sanitizeUser(user), deliveryPartner: await riderRepository.findById(user.id, db) };
+    const statusToken = verifiedByOtp
+      ? signOnboardingToken(
+          { phone: user.phone, kind: "rider_status", userId: user.id },
+          { expiresIn: "7d" }
+        )
+      : undefined;
+    return {
+      user: sanitizeUser(user),
+      deliveryPartner: await riderRepository.findById(user.id, db),
+      ...(statusToken ? { statusToken } : {}),
+    };
   });
   return sendSuccess(res, {
     statusCode: 201,
@@ -376,7 +507,7 @@ async function requestOtp(req, res) {
   if (!otpService.isEnabled()) {
     await otpService.send(phone, purpose); // throws the "not available" error
   }
-  if (user || (purpose === "login" && app === "vendor")) {
+  if (user || (purpose === "login" && (app === "vendor" || app === "rider"))) {
     await otpService.send(phone, purpose);
   }
   return sendSuccess(res, { message: CODE_SENT_MESSAGE });
@@ -388,10 +519,13 @@ async function loginWithOtp(req, res) {
   if (!valid) throw new ApiError(401, "The code is wrong or has expired", [], "INVALID_CODE");
   const user = await authRepository.findUserByPhone(phone);
   if (!user) {
-    if (app === "vendor") {
-      const onboardingToken = signOnboardingToken({ phone, kind: "vendor_register" });
+    if (app === "vendor" || app === "rider") {
+      const onboardingToken = signOnboardingToken({ phone, kind: `${app}_register` });
       return sendSuccess(res, {
-        message: "Phone verified. Complete your store registration.",
+        message:
+          app === "vendor"
+            ? "Phone verified. Complete your store registration."
+            : "Phone verified. Complete your partner registration.",
         data: { isNewUser: true, phone, onboardingToken },
       });
     }
