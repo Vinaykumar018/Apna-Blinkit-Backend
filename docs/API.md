@@ -178,8 +178,11 @@ Payment status starts `pending`. A cash-on-delivery checkout becomes `paid` when
 | `MAX_SHOPS_PER_CHECKOUT` | Default 4 (D-030). |
 | `MAX_QUANTITY_PER_ITEM` | Default 50, a technical guard per line. |
 | `ORDER_ACCEPTANCE_EXPIRY_MINUTES` | Default 15 minutes from store-order creation. The API checks overdue orders at startup and about once a minute. |
-| `DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES` | Default 5 minutes. This makes an assignment visible for manual recovery; it does not auto-reassign a rider. |
-| `MAX_ACTIVE_DELIVERIES_PER_RIDER` | Default 1 active checkout per rider. Valid range 1â€“50; increase only after pilot capacity is validated. |
+| `DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES` | Default 5 minutes. After this an unaccepted assignment shows for manual recovery; with `AUTO_DISPATCH` on it is also moved to the next rider automatically. |
+| `MAX_ACTIVE_DELIVERIES_PER_RIDER` | Default 1 active checkout per rider. Valid range 1–50; increase only after pilot capacity is validated. |
+| `AUTO_DISPATCH` | `true` turns on automatic rider assignment (D-035); anything else keeps dispatch manual. Off by default. |
+| `AUTO_DISPATCH_INTERVAL_SECONDS` | How often the automatic pass runs. Default 30, range 5–600. |
+| `RIDER_SEEN_MINUTES` | A rider counts as reachable for automatic assignment if their app called a rider endpoint this recently. Default 3, range 1–60. |
 
 The expiry job cancels overdue `pending_confirmation` orders on pending COD checkouts, releases their holds,
 and leaves accepted shops in the same checkout active. A vendor attempting to accept after the deadline
@@ -279,7 +282,9 @@ and is refused in production. `disabled` switches delivery completion off. SMS r
 
 **Pickup code.** An assigned rider submits the vendor's separate code for each stop. The server derives it from a stop nonce, the assigned rider ID, and the same stable delivery secret. Each successful pickup consumes the code. Wrong attempts are counted independently per stop using `DELIVERY_OTP_MAX_ATTEMPTS` and `DELIVERY_OTP_LOCK_MINUTES`. The code is available only through the owning vendor's pickup-code endpoint. Orders already marked ready before migration 012 keep that status and still require pickup verification.
 
-**Assignment recovery and capacity.** The pilot default is one active checkout per rider. Active means `assigned`, `accepted`, `picking_up`, or `out_for_delivery`; rider-row locks serialize assignment and acceptance so concurrent requests cannot overbook a rider. `DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES` (default 5) only exposes unaccepted assignments for manual recovery; it never auto-reassigns. Recovery is refused after acceptance or any pickup, when rider custody has begun. Operators can change these bounds in the backend environment and restart the API after operational capacity has been validated.
+**Assignment recovery and capacity.** The pilot default is one active checkout per rider. Active means `assigned`, `accepted`, `picking_up`, or `out_for_delivery`; rider-row locks serialize assignment and acceptance so concurrent requests cannot overbook a rider. `DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES` (default 5) only exposes unaccepted assignments for manual recovery; it never auto-reassigns unless `AUTO_DISPATCH` is on (see below). Recovery is refused after acceptance or any pickup, when rider custody has begun. Operators can change these bounds in the backend environment and restart the API after operational capacity has been validated.
+
+**Automatic assignment (D-035).** With `AUTO_DISPATCH=true` the API runs a pass every `AUTO_DISPATCH_INTERVAL_SECONDS`. First, assignments unaccepted past `DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES` with no pickup are recovered (history action `recovered`, no actor). Then each `unassigned` task whose every shop has packed goes to the free rider in its service area whose last delivery finished longest ago (riders with none first). Only riders who are active, online, under `MAX_ACTIVE_DELIVERIES_PER_RIDER`, seen within `RIDER_SEEN_MINUTES` (every authenticated `/delivery` request updates `last_seen_at`, at most every 30 seconds), and who have not rejected or let that task lapse are chosen. Automatic assignments have no actor and the reason "Automatic: longest-idle free rider (D-035)". The pass never replaces a rider an admin assigned. If no rider qualifies the task stays `unassigned` for an admin.
 
 **Exceptions.** Reasons include `customer_unreachable`, `incorrect_address`, `customer_refused`,
 `rider_vehicle_issue`, `store_handover_delay`, `product_damaged`, and `payment_discrepancy`.
@@ -343,7 +348,7 @@ Every change is written to the audit log.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/me` | The signed-in admin. |
-| GET | `/admin/dashboard` | Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes, `ordersAwaitingRider` (every shop packed, no rider yet), `vendorsWithoutStore` (approved vendors an admin still has to create a store for) and today's `todayOrders`, `todayDelivered`, `todayCancelled` and `todayItemsValuePaise` (India time). |
+| GET | `/admin/dashboard` | Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes, `ordersAwaitingRider` (every shop packed, no rider yet), `vendorsWithoutStore` (approved vendors an admin still has to create a store for), `autoDispatch` (1 when automatic assignment is on, else 0), `ridersReachable` (active, online, free riders whose app was seen within `RIDER_SEEN_MINUTES`) and today's `todayOrders`, `todayDelivered`, `todayCancelled` and `todayItemsValuePaise` (India time). |
 | GET | `/admin/reports` | Pilot report for the last `?days` days (1-90, default 7, today included, India time): `totals` (orders, delivered, cancelled, itemsValuePaise, deliveryFeesPaise, customers, avgDeliveryMinutes from checkout to delivery), `daily`, `byStore`, `byRider` (delivered, failed, avgMinutesFromAccept) and `cancellations` by reason. |
 | GET | `/admin/notifications/summary` | Push provider, current queued and awaiting receipt counts, and counts of provider accepted, failed and skipped deliveries over the last 24 hours. |
 | GET | `/admin/service-areas` | All towns with zone and store counts. |
@@ -367,7 +372,7 @@ Every change is written to the audit log.
 | PUT | `/admin/stores/:id/hours` | `{hours: [{dayOfWeek 0-6, opensAt "HH:MM", closesAt "HH:MM"}]}`. |
 | POST | `/admin/stores/:id/status` | `{status, reason?}`; going live returns `NOT_READY` with what is missing. |
 | PATCH | `/admin/stores/:id/accepting` | `{isAcceptingOrders}`. |
-| GET | `/admin/delivery-partners` | `?status&serviceAreaId&isOnline&search&page&pageSize`. Rows include `activeDeliveryTasks` and `maxActiveDeliveryTasks`. |
+| GET | `/admin/delivery-partners` | `?status&serviceAreaId&isOnline&search&page&pageSize`. Rows include `activeDeliveryTasks`, `maxActiveDeliveryTasks`, `lastSeenAt` and `appOpen` (the rider app called the API within `RIDER_SEEN_MINUTES`). |
 | GET | `/admin/delivery-partners/:id` | One rider: town, vehicle, approval `status`, `isOnline`, active task count and configured limit, plus `documents: [{kind: profile_photo\|identity\|licence\|rc, key, url}]`. |
 | PATCH | `/admin/delivery-partners/:id` | `{serviceAreaId?, vehicleType?, vehicleNumber?}`. |
 | POST | `/admin/delivery-partners/:id/status` | `{status, reason?}`. |

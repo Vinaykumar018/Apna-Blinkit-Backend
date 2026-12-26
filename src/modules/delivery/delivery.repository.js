@@ -197,6 +197,74 @@ async function listStaleAssignments({ page, pageSize, timeoutMinutes }) {
   return { items: rows.rows.map(toCamel), total: await countQuery };
 }
 
+/** Assignments past the acceptance window, oldest first, for automatic dispatch (D-035). */
+async function listStaleAssignmentIds(timeoutMinutes, limit) {
+  const { rows } = await query(
+    `SELECT dt.id FROM delivery_tasks dt WHERE ${STALE_ASSIGNMENT}
+     ORDER BY dt.assigned_at LIMIT $2;`,
+    [timeoutMinutes, limit]
+  );
+  return rows.map((row) => row.id);
+}
+
+/** Unassigned tasks whose every shop has packed, oldest first, for automatic dispatch (D-035). */
+async function listDispatchableTaskIds(limit) {
+  const { rows } = await query(
+    `
+      SELECT dt.id FROM delivery_tasks dt
+      WHERE dt.status = 'unassigned'
+        AND EXISTS (
+          SELECT 1 FROM orders o WHERE o.checkout_id = dt.checkout_id AND o.status = 'ready_for_pickup'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM orders o
+          WHERE o.checkout_id = dt.checkout_id AND o.status NOT IN ('ready_for_pickup', 'cancelled')
+        )
+      ORDER BY dt.created_at
+      LIMIT $1;
+    `,
+    [limit]
+  );
+  return rows.map((row) => row.id);
+}
+
+/**
+ * D-035: the free rider in the task's area whose last delivery finished longest ago (riders with
+ * none come first). Only active, online riders whose app was seen recently and who have not
+ * rejected or let this task lapse before.
+ */
+async function pickLongestIdleRider(taskId, { seenMinutes, maxActive }, db = defaultDb) {
+  const { rows } = await db.query(
+    `
+      SELECT dp.user_id
+      FROM delivery_partners dp
+      JOIN delivery_tasks task ON task.id = $1
+      JOIN checkouts ck ON ck.id = task.checkout_id
+      JOIN zones z ON z.id = ck.zone_id
+      WHERE dp.status = 'active' AND dp.is_online
+        AND dp.service_area_id = z.service_area_id
+        AND dp.last_seen_at >= statement_timestamp() - make_interval(mins => $2)
+        AND (
+          SELECT COUNT(*) FROM delivery_tasks busy
+          WHERE busy.rider_id = dp.user_id
+            AND busy.status IN ('assigned', 'accepted', 'picking_up', 'out_for_delivery')
+        ) < $3
+        AND NOT EXISTS (
+          SELECT 1 FROM delivery_assignment_history h
+          WHERE h.task_id = $1 AND h.previous_rider_id = dp.user_id
+            AND h.action IN ('rejected', 'recovered')
+        )
+      ORDER BY (
+        SELECT MAX(done.completed_at) FROM delivery_tasks done
+        WHERE done.rider_id = dp.user_id AND done.status = 'delivered'
+      ) ASC NULLS FIRST, dp.created_at
+      LIMIT 1;
+    `,
+    [taskId, seenMinutes, maxActive]
+  );
+  return rows[0]?.user_id ?? null;
+}
+
 async function isStaleUnacceptedAssignment(taskId, timeoutMinutes, db) {
   const result = await db.query(
     `SELECT EXISTS (
@@ -629,6 +697,9 @@ module.exports = {
   listStaleAssignments,
   countStaleAssignments,
   isStaleUnacceptedAssignment,
+  listStaleAssignmentIds,
+  listDispatchableTaskIds,
+  pickLongestIdleRider,
   countActiveTasksForRider,
   recoverAssignment,
   setAssignment,

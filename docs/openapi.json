@@ -569,7 +569,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/dashboard",
-        "description": "Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes, `ordersAwaitingRider` (every shop packed, no rider yet), `vendorsWithoutStore` (approved vendors an admin still has to create a store for) and today's `todayOrders`, `todayDelivered`, `todayCancelled` and `todayItemsValuePaise` (India time).\n\nRoles: super_admin.",
+        "description": "Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes, `ordersAwaitingRider` (every shop packed, no rider yet), `vendorsWithoutStore` (approved vendors an admin still has to create a store for), `autoDispatch` (1 when automatic assignment is on, else 0), `ridersReachable` (active, online, free riders whose app was seen within `RIDER_SEEN_MINUTES`) and today's `todayOrders`, `todayDelivered`, `todayCancelled` and `todayItemsValuePaise` (India time).\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -595,7 +595,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/delivery-partners",
-        "description": "`?status&serviceAreaId&isOnline&search&page&pageSize`. Rows include `activeDeliveryTasks` and `maxActiveDeliveryTasks`.\n\nRoles: super_admin.",
+        "description": "`?status&serviceAreaId&isOnline&search&page&pageSize`. Rows include `activeDeliveryTasks`, `maxActiveDeliveryTasks`, `lastSeenAt` and `appOpen` (the rider app called the API within `RIDER_SEEN_MINUTES`).\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],

@@ -55,8 +55,8 @@ async function getDashboardStats() {
         COALESCE(SUM(items_total_paise) FILTER (WHERE status NOT IN ('cancelled', 'delivery_failed')), 0)::bigint AS gmv
       FROM orders WHERE created_at >= ${TODAY_START};
     `),
-    // Manual dispatch: checkouts whose shops have all packed but no rider is assigned yet,
-    // and approved vendors who cannot sell until an admin creates their store.
+    // Dispatch: checkouts whose shops have all packed but no rider is assigned yet, riders that
+    // automatic dispatch can reach now (D-035), and approved vendors who still need a store.
     query(`
       SELECT
         (SELECT COUNT(*)::int FROM delivery_tasks dt
@@ -65,8 +65,12 @@ async function getDashboardStats() {
             AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.checkout_id = dt.checkout_id
               AND o.status NOT IN ('ready_for_pickup', 'cancelled'))) AS awaiting_rider,
         (SELECT COUNT(*)::int FROM vendors v WHERE v.status = 'active'
-          AND NOT EXISTS (SELECT 1 FROM stores s WHERE s.vendor_id = v.id)) AS vendors_without_store;
-    `),
+          AND NOT EXISTS (SELECT 1 FROM stores s WHERE s.vendor_id = v.id)) AS vendors_without_store,
+        (SELECT COUNT(*)::int FROM delivery_partners dp WHERE dp.status = 'active' AND dp.is_online
+          AND dp.last_seen_at >= statement_timestamp() - make_interval(mins => $1)
+          AND (SELECT COUNT(*) FROM delivery_tasks busy WHERE busy.rider_id = dp.user_id
+            AND busy.status IN ('assigned', 'accepted', 'picking_up', 'out_for_delivery')) < $2) AS riders_reachable;
+    `, [env.delivery.riderSeenMinutes, env.delivery.maxActiveTasksPerRider]),
   ]);
   const today = todayRes.rows[0] || {};
   const dispatch = dispatchRes.rows[0] || {};
@@ -101,6 +105,9 @@ async function getDashboardStats() {
     openDeliveryExceptions: orderCounts.open_exceptions ?? 0,
     ordersAwaitingRider: dispatch.awaiting_rider || 0,
     vendorsWithoutStore: dispatch.vendors_without_store || 0,
+    // 1 when packed orders are assigned automatically (D-035), 0 when an admin assigns them.
+    autoDispatch: env.delivery.autoDispatch ? 1 : 0,
+    ridersReachable: dispatch.riders_reachable || 0,
     todayOrders: today.orders || 0,
     todayDelivered: today.delivered || 0,
     todayCancelled: today.cancelled || 0,

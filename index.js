@@ -3,25 +3,27 @@ const env = require("./src/config/env");
 const { connectDB } = require("./src/config/db");
 const { assertSchemaUpToDate } = require("./src/database/migrate");
 const { expireUnacceptedOrders } = require("./src/modules/order/order.service");
+const { autoDispatch } = require("./src/modules/delivery/delivery.service");
 const { startPushWorker } = require("./src/modules/notification/push.worker");
 const logger = require("./src/utils/logger");
 
-function startOrderExpiry(server) {
-  let scanning = false;
-  async function scan() {
-    if (scanning) return;
-    scanning = true;
+/** Runs a job now and then every intervalMs, never overlapping itself, until the server closes. */
+function startRepeatingJob(server, failureEvent, job, intervalMs) {
+  let running = false;
+  async function run() {
+    if (running) return;
+    running = true;
     try {
-      await expireUnacceptedOrders();
+      await job();
     } catch (error) {
-      logger.error("order.expiry_scan_failed", { errorCode: error.code });
+      logger.error(failureEvent, { errorCode: error.code });
     } finally {
-      scanning = false;
+      running = false;
     }
   }
-  const timer = setInterval(scan, 60_000).unref();
+  const timer = setInterval(run, intervalMs).unref();
   server.once("close", () => clearInterval(timer));
-  void scan();
+  void run();
 }
 
 async function startServer() {
@@ -31,7 +33,11 @@ async function startServer() {
 
   const server = app.listen(env.port, () => {
     console.log(`Apna Blinkit server running on http://localhost:${env.port} (${env.nodeEnv})`);
-    startOrderExpiry(server);
+    startRepeatingJob(server, "order.expiry_scan_failed", expireUnacceptedOrders, 60_000);
+    if (env.delivery.autoDispatch) {
+      startRepeatingJob(server, "delivery.auto_dispatch_failed", autoDispatch, env.delivery.autoDispatchIntervalSeconds * 1000);
+      console.log(`Automatic rider assignment is on (every ${env.delivery.autoDispatchIntervalSeconds}s).`);
+    }
     startPushWorker(server);
   });
 }

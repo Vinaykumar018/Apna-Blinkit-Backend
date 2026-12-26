@@ -32,7 +32,7 @@ Each row counts as one deliverable. Counts reflect checked-in implementation and
 | P1 | Pilot | Bilhaur operating rehearsal | Open | Pass the readiness scenarios, validate store hours and tracked stock, and rehearse failure recovery and backup restore. |
 | E1 | Expansion | Shifts, offline sync, and location | Open | Define location policy and permitted replay actions. Add shift and active-delivery tracking. |
 | E2 | Expansion | Scheduled village routes | Decision needed | Agree days, cutoffs, capacity, and return rules. Add slot booking and manifests. |
-| E3 | Expansion | Automation and scaling | Open | Validate manual dispatch metrics first, then implement auto assignment, route optimisation and POS integrations as needed. |
+| E3 | Expansion | Automation and scaling | In progress | Automatic rider assignment is implemented behind `AUTO_DISPATCH` (D-035): longest-idle free rider, lapsed assignments move to the next rider, riders with a closed app are skipped. Route optimisation and POS integrations remain open. |
 
 **Status meaning.** Complete means the baseline deliverable is finished. Implemented means the existing backend has the named feature. In progress means work has begun. Open means implementation remains. Decision needed means a business rule or provider choice is outstanding.
 

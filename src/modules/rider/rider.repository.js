@@ -13,7 +13,9 @@ const RIDER_SELECT = `
          dp.profile_photo_key, dp.identity_doc_key, dp.licence_doc_key, dp.rc_doc_key,
          dp.bank_account_holder, dp.bank_account_number, dp.ifsc_code, dp.bank_name, dp.bank_verified,
          dp.status, dp.is_online, dp.submitted_at, dp.rejection_reason,
-         dp.created_at, dp.updated_at,
+         dp.created_at, dp.updated_at, dp.last_seen_at,
+         -- D-035: the rider app called the server recently, so the rider can be reached.
+         COALESCE(dp.last_seen_at >= NOW() - make_interval(mins => ${env.delivery.riderSeenMinutes}), FALSE) AS app_open,
          (SELECT COUNT(*)::int FROM delivery_tasks dt WHERE dt.rider_id = dp.user_id
            AND dt.status IN ('assigned', 'accepted', 'picking_up', 'out_for_delivery')) AS active_delivery_tasks,
          ${env.delivery.maxActiveTasksPerRider}::int AS max_active_delivery_tasks
