@@ -569,7 +569,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/dashboard",
-        "description": "Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes.\n\nRoles: super_admin.",
+        "description": "Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes, `ordersAwaitingRider` (every shop packed, no rider yet), `vendorsWithoutStore` (approved vendors an admin still has to create a store for) and today's `todayOrders`, `todayDelivered`, `todayCancelled` and `todayItemsValuePaise` (India time).\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -2148,7 +2148,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/orders",
-        "description": "Store orders, newest first; `?status&paymentStatus&sourceType&storeId&customerId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`.\n\nRoles: super_admin.",
+        "description": "Store orders, newest first; `?status&paymentStatus&sourceType&storeId&customerId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`, and the checkout's `deliveryTaskId`, `deliveryStatus` and `riderName`.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -3430,6 +3430,44 @@
             }
           }
         },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reports": {
+      "get": {
+        "operationId": "getAdminReports",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/reports",
+        "description": "Pilot report for the last `?days` days (1-90, default 7, today included, India time): `totals` (orders, delivered, cancelled, itemsValuePaise, deliveryFeesPaise, customers, avgDeliveryMinutes from checkout to delivery), `daily`, `byStore`, `byRider` (delivered, failed, avgMinutesFromAccept) and `cancellations` by reason.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
         "responses": {
           "2XX": {
             "$ref": "#/components/responses/Success"

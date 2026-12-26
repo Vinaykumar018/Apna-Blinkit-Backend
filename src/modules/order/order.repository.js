@@ -152,11 +152,15 @@ const ORDER_SELECT = `
          o.store_id, o.store_name, s.vendor_id, s.source_type, o.status, o.items_total_paise, o.cancel_reason,
          ck.payment_method, ck.payment_status,
          (SELECT COALESCE(SUM(oi.quantity), 0)::int FROM order_items oi WHERE oi.order_id = o.id) AS item_count,
-         o.created_at, o.updated_at
+         o.created_at, o.updated_at,
+         dt.id AS delivery_task_id, dt.status AS delivery_status, ru.name AS rider_name
   FROM orders o
   JOIN checkouts ck ON ck.id = o.checkout_id
   JOIN users cu ON cu.id = o.customer_id
   JOIN stores s ON s.id = o.store_id
+  -- One delivery task per checkout, created when the checkout is placed.
+  LEFT JOIN delivery_tasks dt ON dt.checkout_id = o.checkout_id
+  LEFT JOIN users ru ON ru.id = dt.rider_id
 `;
 
 async function findOrder(id, db = defaultDb, { lock = false } = {}) {

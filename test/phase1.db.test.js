@@ -290,8 +290,16 @@ test("Phase 1: configure a town, onboard a vendor and open a store", async (t) =
     assert.ok(row.openDays > 0);
 
     const dashboard = await api("GET", "/admin/dashboard");
-    for (const key of ["pendingVendors", "pendingRiders", "pendingStores"]) {
+    for (const key of ["pendingVendors", "pendingRiders", "pendingStores", "ordersAwaitingRider", "vendorsWithoutStore", "todayOrders", "todayItemsValuePaise"]) {
       assert.equal(typeof dashboard.body.data[key], "number", key);
     }
+
+    const report = (await api("GET", "/admin/reports?days=3")).body.data;
+    assert.equal(report.days, 3);
+    assert.equal(report.daily.length, 3);
+    for (const key of ["orders", "delivered", "cancelled", "itemsValuePaise", "customers"]) {
+      assert.equal(typeof report.totals[key], "number", key);
+    }
+    assert.equal((await api("GET", "/admin/reports?days=91")).status, 400);
   });
 });

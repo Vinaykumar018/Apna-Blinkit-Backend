@@ -343,7 +343,8 @@ Every change is written to the audit log.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/me` | The signed-in admin. |
-| GET | `/admin/dashboard` | Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes. |
+| GET | `/admin/dashboard` | Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes, `ordersAwaitingRider` (every shop packed, no rider yet), `vendorsWithoutStore` (approved vendors an admin still has to create a store for) and today's `todayOrders`, `todayDelivered`, `todayCancelled` and `todayItemsValuePaise` (India time). |
+| GET | `/admin/reports` | Pilot report for the last `?days` days (1-90, default 7, today included, India time): `totals` (orders, delivered, cancelled, itemsValuePaise, deliveryFeesPaise, customers, avgDeliveryMinutes from checkout to delivery), `daily`, `byStore`, `byRider` (delivered, failed, avgMinutesFromAccept) and `cancellations` by reason. |
 | GET | `/admin/notifications/summary` | Push provider, current queued and awaiting receipt counts, and counts of provider accepted, failed and skipped deliveries over the last 24 hours. |
 | GET | `/admin/service-areas` | All towns with zone and store counts. |
 | POST | `/admin/service-areas` | `{name, state}`; created off. |
@@ -429,7 +430,7 @@ What vendors and riders send from their apps. Every change records an audit entr
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/admin/orders` | Store orders, newest first; `?status&paymentStatus&sourceType&storeId&customerId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`. |
+| GET | `/admin/orders` | Store orders, newest first; `?status&paymentStatus&sourceType&storeId&customerId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`, and the checkout's `deliveryTaskId`, `deliveryStatus` and `riderName`. |
 | GET | `/admin/orders/:id` | The order with `items` (prices as paid), `history` (`fromStatus`, `toStatus`, `reason`, `actorName`), `checkout` (address and totals) and `otherOrders` (the other shops in the same checkout). |
 | POST | `/admin/orders/:id/cancel` | `{reason}` (3–500 characters). Only before that shop's pickup, otherwise 409. Gives back held stock, cancels its stop, recalculates the checkout amount, and records an audit entry. Other shops continue. Refunds follow D-018. |
 

@@ -48,4 +48,9 @@ async function getNotificationSummary(req, res) {
   });
 }
 
-module.exports = { health, login, me, getDashboard, getNotificationSummary };
+async function getReport(req, res) {
+  const report = await adminRepository.getReport(Number(req.query.days ?? 7));
+  return sendSuccess(res, { message: "Admin report fetched", data: report });
+}
+
+module.exports = { health, login, me, getDashboard, getNotificationSummary, getReport };

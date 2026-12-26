@@ -6,6 +6,7 @@ const {
 } = require("./admin.validation");
 const { authenticate, authorizeRoles } = require("../../middlewares/auth.middleware");
 const { authLimiter } = require("../../middlewares/rateLimit.middleware");
+const { query } = require("../../utils/schema");
 
 const router = express.Router();
 
@@ -24,6 +25,13 @@ router.get(
   authorizeRoles("super_admin"),
   validateDashboardQuery,
   adminController.getDashboard
+);
+router.get(
+  "/reports",
+  authenticate,
+  authorizeRoles("super_admin"),
+  query({ days: { type: "number", integer: true, min: 1, max: 90 } }),
+  adminController.getReport
 );
 
 module.exports = router;
