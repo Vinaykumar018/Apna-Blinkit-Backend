@@ -267,7 +267,8 @@ async function registerVendor(req, res) {
         locationCoords,
         storePhotoKeys,
         aadhaarDocKey,
-        businessProofDocKey,
+        // The API field is businessProofDocKey; the vendor repository's name is businessProofKey.
+        businessProofKey: businessProofDocKey,
         bankAccountNumber,
         ifscCode,
         submittedAt: new Date(),

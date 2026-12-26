@@ -447,6 +447,204 @@ module.exports = function buildFolders({ folder, request, uuid, failure, conflic
     }),
   ], "Admin calls used to support the three-app workflows.");
 
+  // Self-service routes for the vendor and rider apps.
+  const [offerId, ticketId, staffId, reviewId, requestId, documentId, settlementId, storeCategoryId] =
+    Array.from({ length: 8 }, (_, index) => uuid(index + 40));
+  const upload = (kind) => ({ key: `onboarding/${kind}-example.jpg`, url: `https://storage.example.test/onboarding/${kind}-example.jpg` });
+  const fileNote = "Send the file as a raw binary body with its image or PDF Content-Type. Copy the returned key into the application.";
+  const onboardingNote = (app) => `Use the onboarding token returned by POST /auth/register/${app} or a rejected sign-in, saved as ${app}OnboardingAccessToken.`;
+  const tokenExpired = failure(401, "UNAUTHORIZED", "Your onboarding link has expired. Please start again.");
+  const bank = { holderName: "Demo Holder", bankName: "Demo Bank", accountNumberLast4: "4321", ifscCode: "SBIN0001234", verified: true };
+  const bankBody = { holderName: "Demo Holder", bankName: "Demo Bank", accountNumber: "123456784321", ifscCode: "SBIN0001234" };
+  const earnings = { period: "today", totalPaise: 4500, orderCount: 1, pendingPaise: 0, availablePaise: 4500 };
+  const transaction = { id: uuid(48), type: "earning", amountPaise: 4500, status: "completed", reference: order.orderNumber, createdAt: at };
+  const settlement = { id: settlementId, amountPaise: 4500, status: "processing", requestedAt: at, paidAt: null };
+  const ticket = (category) => ({ id: ticketId, category, reference: null, status: "open", message: "Demo support question",
+    replies: [], createdAt: at });
+  const offer = { id: offerId, storeId, discountType: "percentage", discountValue: 10, appliesTo: "all_products", listingIds: [],
+    minOrderPaise: null, startsAt: at, endsAt: "2026-12-31T18:29:59.000Z", isActive: true, status: "active" };
+  const staff = { id: staffId, storeId, name: "Demo Helper", phone: "+919000000005", accessLevel: "orders_only", isEnabled: true };
+  const review = { id: reviewId, orderId, rating: 5, comment: "Fast and fresh", reply: null, createdAt: at };
+  const offerMissing = missing("Offer not found");
+  const storeMissing = missing("Store not found");
+  const ticketMissing = missing("Support request not found");
+
+  function onboarding(app) {
+    const tokenRole = `${app}Onboarding`;
+    const step = as(tokenRole);
+    const kinds = app === "vendor" ? "store_photo" : "profile_photo";
+    const status = { status: "rejected", rejectionReason: "The document photo is blurred", canResubmit: true, submittedAt: at };
+    const resubmit = app === "vendor"
+      ? { name: "Demo Vendor", businessName: "Demo Partner Shop", storePhotoKeys: [upload("store_photo").key],
+        aadhaarDocKey: upload("aadhaar").key, businessProofDocKey: upload("business_proof").key }
+      : { name: "Demo Rider", vehicleType: "bicycle", serviceAreaId: "{{serviceAreaId}}", identityDocKey: upload("identity").key };
+    return folder("Onboarding", [
+      step("Check application status", `GET /auth/${app}/onboarding/status`, "Application status fetched", status,
+        { notes: onboardingNote(app), errors: [tokenExpired] }),
+      step("Upload an onboarding document", `POST /auth/${app}/onboarding/uploads`, "Document uploaded", upload(kinds), {
+        status: 201, query: { kind: kinds }, notes: `${onboardingNote(app)} ${fileNote}`,
+        errors: [tokenExpired, invalid("file", "Upload a JPG, PNG, WebP or PDF up to 5 MB")],
+      }),
+      step("Resubmit a rejected application", `PUT /auth/${app}/onboarding`,
+        "Application resubmitted. We will review it shortly.", { ...status, status: "pending", rejectionReason: null }, {
+          body: resubmit, notes: `${onboardingNote(app)} Only a resubmission token can change the application.`,
+          errors: [tokenExpired, conflict("Only a rejected application can be resubmitted")],
+        }),
+      step("Sign in after approval", `POST /auth/${app}/onboarding/session`, "Signed in", tokens, {
+        capture: tokenCapture(app), notes: `${onboardingNote(app)} Use the status token once the application is approved.`,
+        errors: [tokenExpired, failure(403, "ACCOUNT_PENDING", "Your registration is still waiting for approval.")],
+      }),
+    ], "Registration returns a short-lived onboarding token instead of a session. These routes accept only that token.");
+  }
+
+  const vendorProfile = folder("Store profile and catalogue", [
+    seller("Edit store details", "PATCH /vendor/stores/{id}", "Store updated", { ...store, description: "Daily staples" },
+      { ids: ids("vendorStoreId"), body: { description: "Daily staples", isAcceptingOrders: true }, errors: [storeMissing] }),
+    seller("Upload a store photo", "POST /vendor/stores/{id}/photos", "Store photo uploaded", { ...store, photoUrls: [upload("store").url] },
+      { status: 201, ids: ids("vendorStoreId"), notes: fileNote, capture: { storePhotoKey: "payload.data.photoKeys?.slice(-1)[0]" },
+        errors: [storeMissing] }),
+    seller("Remove a store photo", "DELETE /vendor/stores/{id}/photos", "Store photo removed", { ...store, photoUrls: [] },
+      { ids: ids("vendorStoreId"), query: { key: "{{storePhotoKey}}" }, errors: [storeMissing] }),
+    seller("Store analytics", "GET /vendor/stores/{id}/analytics", "Store analytics fetched",
+      { period: "today", orderCount: 1, revenuePaise: 4500, averageOrderPaise: 4500, cancelledCount: 0 },
+      { ids: ids("vendorStoreId"), query: { period: "today" }, errors: [storeMissing] }),
+    seller("List store categories", "GET /vendor/stores/{id}/categories", "Store categories fetched",
+      [{ id: storeCategoryId, name: "Staples" }], { ids: ids("vendorStoreId"), errors: [storeMissing] }),
+    seller("Add a store category", "POST /vendor/stores/{id}/categories", "Category added", { id: storeCategoryId, name: "Staples" }, {
+      status: 201, ids: ids("vendorStoreId"), body: { name: "Staples" },
+      capture: { storeCategoryId: "payload.data.id" }, errors: [storeMissing, conflict("This category is already added")],
+    }),
+    seller("Remove a store category", "DELETE /vendor/stores/{id}/categories/{categoryId}", "Category removed", null,
+      { ids: { id: "vendorStoreId", categoryId: "storeCategoryId" }, errors: [missing("Category not found")] }),
+    seller("Find catalogue packs to sell", "GET /vendor/catalog/variants", "Catalog variants fetched", [{ id: variantId,
+      productName: product.name, name: pack.name, categoryName: category.name, isListed: false }],
+    { ...page, query: { storeId: "{{vendorStoreId}}", search: "atta" } }),
+    seller("Remove a listing", "DELETE /vendor/listings/{id}", "Product removed from store", null,
+      { ids: ids("vendorListingId"), errors: [missing("Listing not found")] }),
+    seller("Upload a listing photo", "POST /vendor/listings/{id}/images", "Product photo uploaded",
+      { ...listing, imageUrls: [upload("listing").url] }, { status: 201, ids: ids("vendorListingId"), notes: fileNote,
+        capture: { listingImageKey: "payload.data.imageKeys?.slice(-1)[0]" }, errors: [missing("Listing not found")] }),
+    seller("Remove a listing photo", "DELETE /vendor/listings/{id}/images", "Product photo removed", { ...listing, imageUrls: [] },
+      { ids: ids("vendorListingId"), query: { key: "{{listingImageKey}}" }, errors: [missing("Listing not found")] }),
+    seller("List my product requests", "GET /vendor/product-requests", "Product requests fetched",
+      [{ id: requestId, productName: "Mustard Oil", packSize: "1 L", status: "pending", createdAt: at }], page),
+    seller("Request a new catalogue product", "POST /vendor/product-requests", "Product request submitted for review",
+      { id: requestId, productName: "Mustard Oil", packSize: "1 L", status: "pending", createdAt: at }, {
+        status: 201, body: { storeId: "{{vendorStoreId}}", productName: "Mustard Oil", packSize: "1 L" },
+      }),
+  ]);
+  const vendorOffers = folder("Offers", [
+    seller("List my offers", "GET /vendor/offers", "Your offers fetched", [offer], { ...page, query: { status: "active" } }),
+    seller("Create a store offer", "POST /vendor/stores/{id}/offers", "Offer created", offer, {
+      status: 201, ids: ids("vendorStoreId"), capture: { offerId: "payload.data.id" },
+      body: { discountType: "percentage", discountValue: 10, startsAt: offer.startsAt, endsAt: offer.endsAt },
+      errors: [storeMissing, invalid("endsAt", "endsAt must be after startsAt")],
+    }),
+    seller("Get an offer", "GET /vendor/offers/{id}", "Offer fetched", offer, { ids: ids("offerId"), errors: [offerMissing] }),
+    seller("Edit an offer", "PATCH /vendor/offers/{id}", "Offer updated", { ...offer, discountValue: 15 },
+      { ids: ids("offerId"), body: { discountValue: 15 }, errors: [offerMissing] }),
+    seller("Pause or resume an offer", "PATCH /vendor/offers/{id}/enabled", "Offer paused",
+      { ...offer, isActive: false, status: "paused" }, { ids: ids("offerId"), body: { isActive: false },
+        also: [{ status: 200, message: "Offer activated", data: offer }], errors: [offerMissing] }),
+    seller("Delete an offer", "DELETE /vendor/offers/{id}", "Offer deleted", null, { ids: ids("offerId"), errors: [offerMissing] }),
+  ], "Offers are saved for the shop. Checkout does not apply them yet.");
+  const vendorFinance = folder("Finance", [
+    seller("Earnings summary", "GET /vendor/earnings", "Earnings fetched", earnings, { query: { period: "today" } }),
+    seller("List transactions", "GET /vendor/transactions", "Transactions fetched", [transaction], page),
+    seller("Get bank account", "GET /vendor/bank-account", "Bank account fetched", bank),
+    seller("Save bank account", "PUT /vendor/bank-account", "Bank details saved and verified", bank,
+      { body: bankBody, errors: [invalid("accountNumber", "accountNumber is required")] }),
+    seller("List settlements", "GET /vendor/settlements", "Settlements fetched", [settlement], page),
+    seller("Request a payout", "POST /vendor/settlements", "Payout request submitted. Your settlement is processing.", settlement, {
+      status: 201, body: { storeId: "{{vendorStoreId}}", amountPaise: 4500 },
+      errors: [conflict("Add a bank account before requesting a payout", "NOT_READY")],
+    }),
+  ]);
+  const vendorOperations = folder("Reviews, support and staff", [
+    seller("Track a store order", "GET /vendor/orders/{id}/tracking", "Order tracking fetched",
+      { orderId, status: order.status, delivery: { status: "unassigned", riderName: null }, history },
+      { ids: ids("orderId"), errors: [orderMissing] }),
+    seller("List store reviews", "GET /vendor/stores/{id}/reviews", "Store reviews fetched", [review],
+      { ...page, ids: ids("vendorStoreId"), capture: { reviewId: "payload.data[0]?.id" }, errors: [storeMissing] }),
+    seller("Reply to a review", "POST /vendor/reviews/{id}/reply", "Reply saved", { ...review, reply: "Thank you!" },
+      { ids: ids("reviewId"), body: { reply: "Thank you!" }, errors: [missing("Review not found")] }),
+    seller("List support requests", "GET /vendor/support/tickets", "Support requests fetched", [ticket("Order")], page),
+    seller("Open a support request", "POST /vendor/support/tickets", "Support request submitted", ticket("Order"), {
+      status: 201, body: { storeId: "{{vendorStoreId}}", category: "Order", message: "Demo support question" },
+      capture: { vendorTicketId: "payload.data.id" },
+    }),
+    seller("Get a support request", "GET /vendor/support/tickets/{id}", "Support request fetched", ticket("Order"),
+      { ids: ids("vendorTicketId"), errors: [ticketMissing] }),
+    seller("Reply to a support request", "POST /vendor/support/tickets/{id}/replies", "Reply added",
+      { ...ticket("Order"), replies: [{ message: "Any update?", fromSupport: false, createdAt: at }] },
+      { status: 201, ids: ids("vendorTicketId"), body: { message: "Any update?" }, errors: [ticketMissing] }),
+    seller("List team members", "GET /vendor/stores/{id}/staff", "Team members fetched", [staff],
+      { ids: ids("vendorStoreId"), errors: [storeMissing] }),
+    seller("Add a team member", "POST /vendor/stores/{id}/staff", "Team member added", staff, {
+      status: 201, ids: ids("vendorStoreId"), body: { name: staff.name, phone: staff.phone, accessLevel: "orders_only" },
+      capture: { staffId: "payload.data.id" }, errors: [storeMissing, conflict("This phone number is already on the team")],
+    }),
+    seller("Edit a team member", "PATCH /vendor/stores/{id}/staff/{staffId}", "Team member updated", { ...staff, isEnabled: false },
+      { ids: { id: "vendorStoreId", staffId: "staffId" }, body: { isEnabled: false }, errors: [missing("Team member not found")] }),
+    seller("Remove a team member", "DELETE /vendor/stores/{id}/staff/{staffId}", "Team member removed", null,
+      { ids: { id: "vendorStoreId", staffId: "staffId" }, errors: [missing("Team member not found")] }),
+  ]);
+
+  const vehicle = { vehicleType: "bicycle", vehicleNumber: null, vehicleModel: null, vehicleColor: null };
+  const riderDocument = { id: documentId, kind: "identity", url: upload("identity").url, uploadedAt: at };
+  const riderProfile = folder("Profile and documents", [
+    courier("Edit rider profile", "PATCH /delivery/profile", "Profile updated", { ...users.rider, city: "Bilhaur" },
+      { body: { city: "Bilhaur" }, errors: [conflict("This email is already registered")] }),
+    courier("Get vehicle details", "GET /delivery/vehicle", "Vehicle details fetched", vehicle),
+    courier("Edit vehicle details", "PATCH /delivery/vehicle", "Vehicle details updated", { ...vehicle, vehicleType: "motorcycle",
+      vehicleNumber: "UP78AB1234" }, { body: { vehicleType: "motorcycle", vehicleNumber: "UP78AB1234" } }),
+    courier("List my documents", "GET /delivery/documents", "Documents fetched", [riderDocument]),
+    courier("Upload a document", "POST /delivery/documents", "Document uploaded", riderDocument,
+      { status: 201, query: { kind: "identity" }, notes: fileNote }),
+    courier("Get a delivery task", "GET /delivery/tasks/{id}", "Delivery task fetched", task, { ids: ids("taskId"), errors: [taskMissing] }),
+    courier("Performance stats", "GET /delivery/performance", "Performance stats fetched",
+      { period: "today", deliveredCount: 1, acceptanceRate: 1, onTimeRate: 1 }, { query: { period: "today" } }),
+  ]);
+  const riderMoney = folder("Earnings, COD and payouts", [
+    courier("Earnings summary", "GET /delivery/earnings", "Earnings fetched", { ...earnings, totalPaise: 1500 },
+      { query: { period: "today" } }),
+    courier("List transactions", "GET /delivery/transactions", "Transactions fetched", [{ ...transaction, amountPaise: 1500 }],
+      { ...page, query: { type: "all" } }),
+    courier("COD cash summary", "GET /delivery/cod", "COD summary fetched",
+      { heldPaise: 7500, depositedPaise: 0, collections: [{ taskId, amountPaise: 7500, collectedAt: at }] }, page),
+    courier("Record a COD deposit", "POST /delivery/cod/deposit", "COD deposit recorded", { id: uuid(49), amountPaise: 7500, createdAt: at },
+      { status: 201, body: { amountPaise: 7500, note: "Deposited at the hub" }, errors: [invalid("amountPaise", "amountPaise is more than the cash you hold")] }),
+    courier("Get bank account", "GET /delivery/bank-account", "Bank account fetched", bank),
+    courier("Save bank account", "PUT /delivery/bank-account", "Bank account saved", bank,
+      { body: bankBody, errors: [invalid("accountNumber", "accountNumber is required")] }),
+    courier("List settlements", "GET /delivery/settlements", "Settlements fetched", [{ ...settlement, amountPaise: 1500 }], page),
+    courier("Request a payout", "POST /delivery/settlements", "Payout requested", { ...settlement, amountPaise: 1500 }, {
+      status: 201, body: { amountPaise: 1500 }, errors: [conflict("Add a bank account before requesting a payout", "NOT_READY")],
+    }),
+  ]);
+  const riderSupport = folder("Support", [
+    courier("List support requests", "GET /delivery/support/tickets", "Support tickets fetched", [ticket("Payment")], page),
+    courier("Open a support request", "POST /delivery/support/tickets", "Support request submitted", ticket("Payment"), {
+      status: 201, body: { category: "Payment", message: "Demo support question" }, capture: { riderTicketId: "payload.data.id" },
+    }),
+    courier("Get a support request", "GET /delivery/support/tickets/{id}", "Support ticket fetched", ticket("Payment"),
+      { ids: ids("riderTicketId"), errors: [ticketMissing] }),
+    courier("Reply to a support request", "POST /delivery/support/tickets/{id}/replies", "Reply posted",
+      { ...ticket("Payment"), replies: [{ message: "Any update?", fromSupport: false, createdAt: at }] },
+      { status: 201, ids: ids("riderTicketId"), body: { message: "Any update?" }, errors: [ticketMissing] }),
+  ]);
+  auth.item.push(shared("Save app preferences", "PATCH /auth/me/preferences", "Preferences updated",
+    { ...users.customer, preferredLanguage: "English", notificationsEnabled: true },
+    { body: { preferredLanguage: "English", notificationsEnabled: true } }));
+  notifications.item.push(
+    shared("Mark a notification read", "PATCH /notifications/{id}/read", "Notification marked as read", null, {
+      ids: ids("notificationId"), notes: "Set authApp to vendor or rider. Copy an id from the inbox.",
+      errors: [missing("Notification not found")],
+    }),
+    shared("Mark all notifications read", "POST /notifications/read-all", "All notifications marked as read", null,
+      { notes: "Set authApp to vendor or rider." }),
+  );
+
   return [
     folder("Health checks", [
       call("Get API environment", "GET /", "Apna Blinkit API is running", { env: "development" }),
@@ -458,8 +656,9 @@ module.exports = function buildFolders({ folder, request, uuid, failure, conflic
       call("Check delivery health", "GET /delivery/health", "Delivery module is ready", null),
     ]),
     folder("Customer App", [authentication("customer"), browsing, addresses, cartAndCheckout, customerOrders]),
-    folder("Rider App", [authentication("rider"), deliveries]),
-    folder("Vendor App", [authentication("vendor"), vendorStores, vendorOrders]),
+    folder("Rider App", [authentication("rider"), onboarding("rider"), deliveries, riderProfile, riderMoney, riderSupport]),
+    folder("Vendor App", [authentication("vendor"), onboarding("vendor"), vendorStores, vendorProfile, vendorOrders,
+      vendorOffers, vendorFinance, vendorOperations]),
     auth, notifications, adminWorkflow,
   ];
 };
