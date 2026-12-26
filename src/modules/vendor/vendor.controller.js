@@ -38,7 +38,15 @@ async function list(req, res) {
 async function getById(req, res) {
   const vendor = await getVendorOr404(req.params.id);
   const { items: stores } = await storeRepository.listStores({ vendorId: vendor.id, page: 1, pageSize: 100 });
-  return sendSuccess(res, { message: "Vendor fetched", data: { ...vendor, stores } });
+  // Onboarding documents, as links staff can open to check them.
+  const documents = [
+    ...(vendor.storePhotoKeys || []).map((key) => ({ kind: "store_photo", key })),
+    { kind: "aadhaar", key: vendor.aadhaarDocKey },
+    { kind: "business_proof", key: vendor.businessProofKey },
+  ]
+    .filter((doc) => doc.key)
+    .map((doc) => ({ ...doc, url: storage.publicUrl(doc.key) }));
+  return sendSuccess(res, { message: "Vendor fetched", data: { ...vendor, stores, documents } });
 }
 
 async function create(req, res) {

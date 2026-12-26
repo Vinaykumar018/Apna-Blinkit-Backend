@@ -25,7 +25,13 @@ async function getDashboardStats() {
       SELECT
         (SELECT COUNT(*)::int FROM vendors WHERE status = 'pending') AS vendors,
         (SELECT COUNT(*)::int FROM delivery_partners WHERE status = 'pending') AS riders,
-        (SELECT COUNT(*)::int FROM stores WHERE status = 'pending') AS stores;
+        (SELECT COUNT(*)::int FROM stores WHERE status = 'pending') AS stores,
+        (SELECT COUNT(*)::int FROM vendor_support_tickets WHERE status IN ('open', 'in_progress'))
+          + (SELECT COUNT(*)::int FROM rider_support_tickets WHERE status IN ('open', 'in_progress')) AS support,
+        (SELECT COUNT(*)::int FROM vendor_product_requests WHERE status = 'pending') AS product_requests,
+        (SELECT COUNT(*)::int FROM vendor_settlements WHERE status = 'processing')
+          + (SELECT COUNT(*)::int FROM rider_settlements WHERE status = 'processing') AS payouts,
+        (SELECT COUNT(*)::int FROM rider_cod_deposits WHERE status = 'deposited') AS cod_deposits;
     `),
     query(`
       SELECT
@@ -55,6 +61,10 @@ async function getDashboardStats() {
     pendingVendors: pending.vendors || 0,
     pendingRiders: pending.riders || 0,
     pendingStores: pending.stores || 0,
+    openSupportTickets: pending.support || 0,
+    pendingProductRequests: pending.product_requests || 0,
+    pendingPayouts: pending.payouts || 0,
+    unverifiedCodDeposits: pending.cod_deposits || 0,
     products: 0,
     orders: orderCounts.pending || 0,
     pendingOrders: orderCounts.pending || 0,

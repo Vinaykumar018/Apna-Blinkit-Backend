@@ -343,7 +343,7 @@ Every change is written to the audit log.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/me` | The signed-in admin. |
-| GET | `/admin/dashboard` | Work queue counts, including `overdueOrders`, `staleAssignments`, and `openDeliveryExceptions`. Includes the active order acceptance and assignment recovery windows in minutes. |
+| GET | `/admin/dashboard` | Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes. |
 | GET | `/admin/notifications/summary` | Push provider, current queued and awaiting receipt counts, and counts of provider accepted, failed and skipped deliveries over the last 24 hours. |
 | GET | `/admin/service-areas` | All towns with zone and store counts. |
 | POST | `/admin/service-areas` | `{name, state}`; created off. |
@@ -355,7 +355,7 @@ Every change is written to the audit log.
 | PATCH | `/admin/zones/:zoneId` | `{name?, zoneType?, deliveryMode?, pincode?, isActive?}`. |
 | GET | `/admin/vendors` | `?status&search&page&pageSize`. |
 | POST | `/admin/vendors` | `{businessName, ownerName, phone, email?, gstin?, userId?}`. |
-| GET | `/admin/vendors/:id` | With `stores`. |
+| GET | `/admin/vendors/:id` | With `stores` and `documents: [{kind: store_photo\|aadhaar\|business_proof, key, url}]` from onboarding. |
 | PATCH | `/admin/vendors/:id` | Same fields, all optional. |
 | POST | `/admin/vendors/:id/status` | `{status, reason?}`; reason needed for suspended/rejected. |
 | GET | `/admin/stores` | `?sourceType&status&serviceAreaId&vendorId&search&page&pageSize`. Rows carry `zoneNames`, `openDays` and `activeListingCount`. |
@@ -367,7 +367,7 @@ Every change is written to the audit log.
 | POST | `/admin/stores/:id/status` | `{status, reason?}`; going live returns `NOT_READY` with what is missing. |
 | PATCH | `/admin/stores/:id/accepting` | `{isAcceptingOrders}`. |
 | GET | `/admin/delivery-partners` | `?status&serviceAreaId&isOnline&search&page&pageSize`. Rows include `activeDeliveryTasks` and `maxActiveDeliveryTasks`. |
-| GET | `/admin/delivery-partners/:id` | One rider: town, vehicle, approval `status`, `isOnline`, active task count and configured limit. |
+| GET | `/admin/delivery-partners/:id` | One rider: town, vehicle, approval `status`, `isOnline`, active task count and configured limit, plus `documents: [{kind: profile_photo\|identity\|licence\|rc, key, url}]`. |
 | PATCH | `/admin/delivery-partners/:id` | `{serviceAreaId?, vehicleType?, vehicleNumber?}`. |
 | POST | `/admin/delivery-partners/:id/status` | `{status, reason?}`. |
 | GET | `/admin/users` | `?role&isActive&search&page&pageSize`. |
@@ -401,13 +401,35 @@ Every change is written to the audit log.
 | POST | `/admin/listings/:id/stock-movements` | `{type, quantity, reason, reference?}`. `type`: `opening_balance` (once), `purchase_receipt`, `return_restock` (add, quantity ≥ 1); `damage`, `expiry_wastage` (remove, quantity ≥ 1); `manual_adjustment` (signed, ≠ 0); `stock_count` (quantity = counted total). Reason required. Only for `tracked` listings, otherwise `NOT_READY`. Taking stock below 0 or below what is held for orders returns `INSUFFICIENT_STOCK`. Returns `{movement, listing}`. |
 | GET | `/admin/stock-movements` | All stock history; `?storeId&type&search&page&pageSize`. Search covers product, pack, SKU, store, reason and reference. |
 | PATCH | `/admin/variants/:variantId` | Same fields plus `isActive`; a live product keeps at least one active pack size. |
-| GET | `/admin/offers` | Lists store and promotional offers across stores; `?storeId&isActive&search&page&pageSize`. |
+| GET | `/admin/offers` | Lists store offers across stores; `?storeId&status&appliesTo&page&pageSize`. Offers are not applied at checkout yet. |
+
+### Vendor and rider requests
+
+What vendors and riders send from their apps. Every change records an audit entry.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/admin/support-tickets` | Vendor and rider support requests together, open first; `?party=vendor\|rider&status&search&page&pageSize`. Rows carry `party`, `partyId`, `partyName`, `partyPhone`, `storeName`, `replyCount`. |
+| GET | `/admin/support-tickets/vendor/:id` | One request with `replies` (`authorRole`: vendor, rider or support). |
+| GET | `/admin/support-tickets/rider/:id` | Same for riders. |
+| POST | `/admin/support-tickets/vendor/:id/replies` | `{message}`. Replies as support; an open request moves to `in_progress`. 409 when closed. |
+| POST | `/admin/support-tickets/rider/:id/replies` | Same for riders. |
+| POST | `/admin/support-tickets/vendor/:id/status` | `{status: open\|in_progress\|resolved\|closed}`. |
+| POST | `/admin/support-tickets/rider/:id/status` | Same for riders. |
+| GET | `/admin/product-requests` | Products vendors asked to add to the catalogue, pending first; `?status&vendorId&search&page&pageSize`. |
+| POST | `/admin/product-requests/:id/review` | `{status: approved\|rejected, adminNote?}`; a note is required to reject. Approving does not create the product: add it in the catalogue. 409 once reviewed. |
+| GET | `/admin/payouts` | Vendor and rider payout requests, processing first; `?party&status&search&page&pageSize`. |
+| POST | `/admin/payouts/vendor/:id/status` | `{status: completed\|failed, reason?}` records the result of a bank transfer made outside the system. `reason` is required for failed; for completed it is an optional bank reference kept in the audit log. 409 once closed. Amounts and payout rules follow D-012, D-015 and D-016. |
+| POST | `/admin/payouts/rider/:id/status` | Same for riders. |
+| GET | `/admin/cod-deposits` | Cash riders report handing in, unverified first; `?status=deposited\|verified&riderId&search&page&pageSize`. |
+| POST | `/admin/cod-deposits/:id/verify` | `{note?}`: staff confirm the cash was received. 409 when already verified. COD rules follow D-017. |
+| GET | `/admin/reviews` | Customer reviews of stores with the vendor's reply; `?storeId&rating&page&pageSize`. |
 
 ### Orders (`/admin/orders`)
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/admin/orders` | Store orders, newest first; `?status&paymentStatus&sourceType&storeId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`. |
+| GET | `/admin/orders` | Store orders, newest first; `?status&paymentStatus&sourceType&storeId&customerId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`. |
 | GET | `/admin/orders/:id` | The order with `items` (prices as paid), `history` (`fromStatus`, `toStatus`, `reason`, `actorName`), `checkout` (address and totals) and `otherOrders` (the other shops in the same checkout). |
 | POST | `/admin/orders/:id/cancel` | `{reason}` (3–500 characters). Only before that shop's pickup, otherwise 409. Gives back held stock, cancels its stop, recalculates the checkout amount, and records an audit entry. Other shops continue. Refunds follow D-018. |
 

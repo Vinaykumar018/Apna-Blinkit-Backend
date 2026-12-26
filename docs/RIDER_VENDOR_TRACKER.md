@@ -1,6 +1,6 @@
 # Rider and Vendor roadmap tracker
 
-Last updated 2026-12-15. Scope covers the existing API, the three app workflows, the admin panel used for operations, and the work needed for the Bilhaur pilot and wider roadmap.
+Last updated 2026-12-26. Scope covers the existing API, the three app workflows, the admin panel used for operations, and the work needed for the Bilhaur pilot and wider roadmap.
 
 ## Progress
 
@@ -65,5 +65,7 @@ Each row counts as one deliverable. Counts reflect checked-in implementation and
 - **2026-12-15** — Implemented H4. Migration 015 is applied to the development database. All 112 database tests and 40 database-free tests passed; Postman coverage check passed for 64 app/shared and 17 admin operations. The admin recovery page and rider-capacity indicators passed TypeScript and ESLint checks. Newman was not run.
 
 - **2026-12-15** — Implemented the A3 backend and admin operations. Migration 016 passed on a disposable PostgreSQL instance and was applied to the development database. All 114 database tests and 40 database-free tests passed, including inbox isolation, stale alert skipping, and simulated push retry and receipt handling. Admin production build and ESLint passed. Postman covers 67 app/shared and 19 admin operations. The development API health check and dashboard queries passed in a separate process.
+
+- **2026-12-26** — Connected vendor and rider self-service data to the admin panel. New admin routes (no migration): support requests from both apps with replies and status, vendor product requests with approve/reject, vendor and rider payout requests marked paid or failed, rider COD deposits verified, and store reviews. Admin vendor and rider records now return onboarding document links, and the dashboard counts the new queues. Every action is audited. The panel's Support, Payouts and COD screens now use live data, and new Product Requests, Store Offers and Store Reviews screens were added. Payout amounts and COD rules still follow open decisions D-012, D-015, D-016 and D-017. Verified 40 database-free tests, the Postman and OpenAPI checks, an end-to-end run against the development database, and admin TypeScript and ESLint.
 
 Next, connect the Rider App to assigned tasks and notifications, then verify device registration, push delivery, and app refresh with the Rider and Vendor apps.

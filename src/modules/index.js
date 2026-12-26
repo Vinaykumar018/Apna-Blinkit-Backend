@@ -22,6 +22,7 @@ const offer = require("./offer/offer.router");
 const finance = require("./finance/finance.router");
 const vendorGrowth = require("./vendorGrowth/vendorGrowth.router");
 const vendorOperations = require("./vendorOperations/vendorOperations.router");
+const partnerAdmin = require("./partnerAdmin/partnerAdmin.router");
 
 const router = express.Router();
 const superAdmin = requireRoles("super_admin");
@@ -55,6 +56,11 @@ router.use("/admin/categories", superAdminOnly(category.adminRouter));
 router.use("/admin/products", superAdminOnly(product.adminRouter));
 router.use("/admin/variants", superAdminOnly(product.variantAdminRouter));
 router.use("/admin/offers", superAdminOnly(offer.adminRouter));
+router.use("/admin/support-tickets", superAdminOnly(partnerAdmin.supportRouter));
+router.use("/admin/product-requests", superAdminOnly(partnerAdmin.productRequestRouter));
+router.use("/admin/payouts", superAdminOnly(partnerAdmin.payoutRouter));
+router.use("/admin/cod-deposits", superAdminOnly(partnerAdmin.codDepositRouter));
+router.use("/admin/reviews", superAdminOnly(partnerAdmin.reviewRouter));
 router.use("/admin", adminRouter);
 
 // Customer app.

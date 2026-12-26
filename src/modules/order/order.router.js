@@ -37,6 +37,7 @@ adminRouter.get(
     paymentStatus: { type: "enum", values: ["pending", "authorized", "paid", "partially_refunded", "refunded", "failed"] },
     sourceType: { type: "enum", values: ["hub", "partner_store"] },
     storeId: { type: "uuid" },
+    customerId: { type: "uuid" },
     search: { type: "string", max: 100 },
     ...pagination,
   }),

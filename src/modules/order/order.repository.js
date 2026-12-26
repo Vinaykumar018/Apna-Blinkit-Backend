@@ -263,7 +263,7 @@ async function listCheckouts(customerId, { page, pageSize }) {
 }
 
 /** Admin list of store orders. */
-async function listOrders({ status, paymentStatus, sourceType, storeId, vendorId, search, page, pageSize }) {
+async function listOrders({ status, paymentStatus, sourceType, storeId, vendorId, customerId, search, page, pageSize }) {
   const where = [];
   const params = [];
   const add = (sql, value) => {
@@ -274,6 +274,7 @@ async function listOrders({ status, paymentStatus, sourceType, storeId, vendorId
   if (paymentStatus) add("ck.payment_status = ?", paymentStatus);
   if (sourceType) add("s.source_type = ?", sourceType);
   if (storeId) add("o.store_id = ?", storeId);
+  if (customerId) add("o.customer_id = ?", customerId);
   if (vendorId) add("o.store_id IN (SELECT id FROM stores WHERE vendor_id = ?)", vendorId);
   if (search) {
     add("(o.order_number ILIKE ? OR ck.checkout_number ILIKE ? OR cu.name ILIKE ? OR cu.phone ILIKE ? OR o.store_name ILIKE ?)", likePattern(search));

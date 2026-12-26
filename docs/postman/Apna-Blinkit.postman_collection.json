@@ -14261,7 +14261,7 @@
                     }
                   ],
                   "cookie": [],
-                  "body": "{\n  \"success\": true,\n  \"message\": \"COD deposit recorded\",\n  \"data\": {\n    \"id\": \"00000000-0000-4000-8000-000000000049\",\n    \"amountPaise\": 7500,\n    \"createdAt\": \"2026-12-15T06:00:00.000Z\"\n  },\n  \"meta\": {},\n  \"error\": null\n}"
+                  "body": "{\n  \"success\": true,\n  \"message\": \"COD deposit recorded\",\n  \"data\": {\n    \"deposit\": {\n      \"id\": \"00000000-0000-4000-8000-000000000049\",\n      \"depositCode\": \"COD12345678\",\n      \"amountPaise\": 7500,\n      \"note\": \"Deposited at the hub\",\n      \"status\": \"deposited\",\n      \"depositedAt\": \"2026-12-15T06:00:00.000Z\"\n    },\n    \"summary\": {\n      \"pendingCodPaise\": 0\n    }\n  },\n  \"meta\": {},\n  \"error\": null\n}"
                 },
                 {
                   "name": "400 VALIDATION_ERROR",
@@ -38396,7 +38396,7 @@
                 "dashboard"
               ]
             },
-            "description": "Work queue counts, including `overdueOrders`, `staleAssignments`, and `openDeliveryExceptions`. Includes the active order acceptance and assignment recovery windows in minutes.\n\nRoles: super_admin."
+            "description": "Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes.\n\nRoles: super_admin."
           },
           "event": [
             {

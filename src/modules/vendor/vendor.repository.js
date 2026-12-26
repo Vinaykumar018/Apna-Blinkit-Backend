@@ -7,6 +7,7 @@ const VENDOR_SELECT = `
   SELECT v.id, v.user_id, v.business_name, v.owner_name, v.phone, v.email, v.gstin, v.status,
          v.category_name, v.address_line, v.location_coords, v.store_photo_keys,
          v.aadhaar_doc_key, v.business_proof_key, v.bank_account_number, v.ifsc_code,
+         v.bank_holder_name, v.bank_name, v.bank_verified,
          v.submitted_at, v.rejection_reason,
          v.created_at, v.updated_at,
          u.name AS user_name, u.phone AS user_phone, u.is_active AS user_is_active,

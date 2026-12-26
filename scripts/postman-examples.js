@@ -612,7 +612,10 @@ module.exports = function buildFolders({ folder, request, uuid, failure, conflic
       { ...page, query: { type: "all" } }),
     courier("COD cash summary", "GET /delivery/cod", "COD summary fetched",
       { heldPaise: 7500, depositedPaise: 0, collections: [{ taskId, amountPaise: 7500, collectedAt: at }] }, page),
-    courier("Record a COD deposit", "POST /delivery/cod/deposit", "COD deposit recorded", { id: uuid(49), amountPaise: 7500, createdAt: at },
+    courier("Record a COD deposit", "POST /delivery/cod/deposit", "COD deposit recorded", {
+      deposit: { id: uuid(49), depositCode: "COD12345678", amountPaise: 7500, note: "Deposited at the hub", status: "deposited", depositedAt: at },
+      summary: { pendingCodPaise: 0 },
+    },
       { status: 201, body: { amountPaise: 7500, note: "Deposited at the hub" }, errors: [invalid("amountPaise", "amountPaise is more than the cash you hold")] }),
     courier("Get bank account", "GET /delivery/bank-account", "Bank account fetched", bank),
     courier("Save bank account", "PUT /delivery/bank-account", "Bank account saved", bank,

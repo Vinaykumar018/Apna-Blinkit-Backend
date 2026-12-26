@@ -421,6 +421,147 @@
         }
       }
     },
+    "/api/v1/admin/cod-deposits": {
+      "get": {
+        "operationId": "getAdminCodDeposits",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/cod-deposits",
+        "description": "Cash riders report handing in, unverified first; `?status=deposited|verified&riderId&search&page&pageSize`.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "deposited",
+                "verified"
+              ]
+            }
+          },
+          {
+            "name": "riderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/cod-deposits/{id}/verify": {
+      "post": {
+        "operationId": "postAdminCodDepositsByIdVerify",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "POST /api/v1/admin/cod-deposits/:id/verify",
+        "description": "`{note?}`: staff confirm the cash was received. 409 when already verified. COD rules follow D-017.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/admin/dashboard": {
       "get": {
         "operationId": "getAdminDashboard",
@@ -428,7 +569,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/dashboard",
-        "description": "Work queue counts, including `overdueOrders`, `staleAssignments`, and `openDeliveryExceptions`. Includes the active order acceptance and assignment recovery windows in minutes.\n\nRoles: super_admin.",
+        "description": "Work queue counts, including `overdueOrders`, `staleAssignments`, `openDeliveryExceptions`, `openSupportTickets`, `pendingProductRequests`, `pendingPayouts` and `unverifiedCodDeposits`. Includes the active order acceptance and assignment recovery windows in minutes.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -544,7 +685,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/delivery-partners/:id",
-        "description": "One rider: town, vehicle, approval `status`, `isOnline`, active task count and configured limit.\n\nRoles: super_admin.",
+        "description": "One rider: town, vehicle, approval `status`, `isOnline`, active task count and configured limit, plus `documents: [{kind: profile_photo|identity|licence|rc, key, url}]`.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -1922,7 +2063,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/offers",
-        "description": "Lists store and promotional offers across stores; `?storeId&isActive&search&page&pageSize`.\n\nRoles: super_admin.",
+        "description": "Lists store offers across stores; `?storeId&status&appliesTo&page&pageSize`. Offers are not applied at checkout yet.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -2007,7 +2148,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/orders",
-        "description": "Store orders, newest first; `?status&paymentStatus&sourceType&storeId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`.\n\nRoles: super_admin.",
+        "description": "Store orders, newest first; `?status&paymentStatus&sourceType&storeId&customerId&search&page&pageSize`. Search covers order and checkout number, customer name and phone, and shop. Rows carry `orderNumber`, `checkoutNumber`, `customerName`, `customerPhone`, `storeName`, `status`, `itemsTotalPaise`, `itemCount`, `paymentMethod`, `paymentStatus`.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
@@ -2065,6 +2206,15 @@
           },
           {
             "name": "storeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customerId",
             "in": "query",
             "required": false,
             "schema": {
@@ -2194,6 +2344,384 @@
                 },
                 "required": [
                   "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payouts": {
+      "get": {
+        "operationId": "getAdminPayouts",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/payouts",
+        "description": "Vendor and rider payout requests, processing first; `?party&status&search&page&pageSize`.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "party",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "vendor",
+                "rider"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "processing",
+                "completed",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payouts/rider/{id}/status": {
+      "post": {
+        "operationId": "postAdminPayoutsRiderByIdStatus",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "POST /api/v1/admin/payouts/rider/:id/status",
+        "description": "Same for riders.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "completed",
+                      "failed"
+                    ]
+                  },
+                  "reason": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payouts/vendor/{id}/status": {
+      "post": {
+        "operationId": "postAdminPayoutsVendorByIdStatus",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "POST /api/v1/admin/payouts/vendor/:id/status",
+        "description": "`{status: completed|failed, reason?}` records the result of a bank transfer made outside the system. `reason` is required for failed; for completed it is an optional bank reference kept in the audit log. 409 once closed. Amounts and payout rules follow D-012, D-015 and D-016.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "completed",
+                      "failed"
+                    ]
+                  },
+                  "reason": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/product-requests": {
+      "get": {
+        "operationId": "getAdminProductRequests",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/product-requests",
+        "description": "Products vendors asked to add to the catalogue, pending first; `?status&vendorId&search&page&pageSize`.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "rejected"
+              ]
+            }
+          },
+          {
+            "name": "vendorId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/product-requests/{id}/review": {
+      "post": {
+        "operationId": "postAdminProductRequestsByIdReview",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "POST /api/v1/admin/product-requests/:id/review",
+        "description": "`{status: approved|rejected, adminNote?}`; a note is required to reject. Approving does not create the product: add it in the catalogue. 409 once reviewed.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "approved",
+                      "rejected"
+                    ]
+                  },
+                  "adminNote": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
                 ]
               }
             }
@@ -2902,6 +3430,75 @@
             }
           }
         },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reviews": {
+      "get": {
+        "operationId": "getAdminReviews",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/reviews",
+        "description": "Customer reviews of stores with the vendor's reply; `?storeId&rating&page&pageSize`.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
         "responses": {
           "2XX": {
             "$ref": "#/components/responses/Success"
@@ -3967,6 +4564,405 @@
         }
       }
     },
+    "/api/v1/admin/support-tickets": {
+      "get": {
+        "operationId": "getAdminSupportTickets",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/support-tickets",
+        "description": "Vendor and rider support requests together, open first; `?party=vendor|rider&status&search&page&pageSize`. Rows carry `party`, `partyId`, `partyName`, `partyPhone`, `storeName`, `replyCount`.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "party",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "vendor",
+                "rider"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "in_progress",
+                "resolved",
+                "closed"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/support-tickets/rider/{id}": {
+      "get": {
+        "operationId": "getAdminSupportTicketsRiderById",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/support-tickets/rider/:id",
+        "description": "Same for riders.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/support-tickets/rider/{id}/replies": {
+      "post": {
+        "operationId": "postAdminSupportTicketsRiderByIdReplies",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "POST /api/v1/admin/support-tickets/rider/:id/replies",
+        "description": "Same for riders.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/support-tickets/rider/{id}/status": {
+      "post": {
+        "operationId": "postAdminSupportTicketsRiderByIdStatus",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "POST /api/v1/admin/support-tickets/rider/:id/status",
+        "description": "Same for riders.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "in_progress",
+                      "resolved",
+                      "closed"
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/support-tickets/vendor/{id}": {
+      "get": {
+        "operationId": "getAdminSupportTicketsVendorById",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "GET /api/v1/admin/support-tickets/vendor/:id",
+        "description": "One request with `replies` (`authorRole`: vendor, rider or support).\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/support-tickets/vendor/{id}/replies": {
+      "post": {
+        "operationId": "postAdminSupportTicketsVendorByIdReplies",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "POST /api/v1/admin/support-tickets/vendor/:id/replies",
+        "description": "`{message}`. Replies as support; an open request moves to `in_progress`. 409 when closed.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/support-tickets/vendor/{id}/status": {
+      "post": {
+        "operationId": "postAdminSupportTicketsVendorByIdStatus",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "POST /api/v1/admin/support-tickets/vendor/:id/status",
+        "description": "`{status: open|in_progress|resolved|closed}`.\n\nRoles: super_admin.",
+        "x-roles": [
+          "super_admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "in_progress",
+                      "resolved",
+                      "closed"
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "operationId": "getAdminUsers",
@@ -4636,7 +5632,7 @@
           "Admin"
         ],
         "summary": "GET /api/v1/admin/vendors/:id",
-        "description": "With `stores`.\n\nRoles: super_admin.",
+        "description": "With `stores` and `documents: [{kind: store_photo|aadhaar|business_proof, key, url}]` from onboarding.\n\nRoles: super_admin.",
         "x-roles": [
           "super_admin"
         ],
