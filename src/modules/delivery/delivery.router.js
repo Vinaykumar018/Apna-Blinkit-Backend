@@ -1,9 +1,15 @@
 const express = require("express");
 const controller = require("./delivery.controller");
 const riderController = require("../rider/rider.controller");
+const riderOps = require("../rider/riderOps.controller");
+const { VEHICLE_TYPES } = require("../rider/rider.router");
 const { validateAvailability } = require("./delivery.validation");
 const { requireRoles } = require("../../middlewares/auth.middleware");
+const { IFSC, BANK_ACCOUNT, onboardingFileBody } = require("../../middlewares/onboarding.middleware");
 const { body, query, idParam, pagination } = require("../../utils/schema");
+
+const RIDER_TICKET_CATEGORIES = ["Payment", "Order delivery", "Account", "Documents", "Other"];
+const riderOnly = requireRoles("delivery_partner");
 
 const TASK_STATUSES = [
   "unassigned",
@@ -25,8 +31,28 @@ router.get("/health", controller.health);
 router.get(
   "/assigned",
   requireRoles("delivery_partner"),
-  query({ status: { type: "enum", values: TASK_STATUSES }, ...pagination }),
+  query({
+    status: { type: "enum", values: TASK_STATUSES },
+    statusGroup: { type: "enum", values: ["active", "completed", "cancelled"] },
+    period: { type: "enum", values: ["all", "today", "week", "month"] },
+    search: { type: "string", max: 100 },
+    ...pagination,
+  }),
   controller.listAssigned
+);
+router.get(
+  "/performance",
+  requireRoles("delivery_partner"),
+  query({
+    period: { type: "enum", values: ["today", "week", "month"], default: "month" },
+  }),
+  controller.getPerformance
+);
+router.get(
+  "/tasks/:id",
+  requireRoles("delivery_partner"),
+  idParam("id"),
+  controller.getMyTaskById
 );
 router.patch(
   "/availability",
@@ -72,6 +98,115 @@ router.post(
     notes: { type: "string", nullable: true, max: 500 },
   }),
   controller.reportException
+);
+
+router.patch(
+  "/profile",
+  riderOnly,
+  body(
+    {
+      name: { type: "string", min: 1, max: 120 },
+      email: {
+        type: "string",
+        nullable: true,
+        max: 180,
+        lowercase: true,
+        pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+        patternMessage: "email is not valid",
+      },
+      addressLine: { type: "string", nullable: true, max: 500 },
+      city: { type: "string", nullable: true, max: 100 },
+      pincode: { type: "string", nullable: true, pattern: /^\d{6}$/, patternMessage: "pincode must be 6 digits" },
+      profilePhotoKey: { type: "string", nullable: true, max: 500 },
+    },
+    { partial: true }
+  ),
+  riderOps.updateMyProfile
+);
+router.get("/vehicle", riderOnly, riderOps.getMyVehicle);
+router.patch(
+  "/vehicle",
+  riderOnly,
+  body(
+    {
+      vehicleType: { type: "enum", values: VEHICLE_TYPES },
+      vehicleNumber: { type: "string", nullable: true, max: 20, uppercase: true },
+      vehicleModel: { type: "string", nullable: true, max: 80 },
+      vehicleColor: { type: "string", nullable: true, max: 40 },
+    },
+    { partial: true }
+  ),
+  riderOps.updateMyVehicle
+);
+router.get("/documents", riderOnly, riderOps.getMyDocuments);
+router.post(
+  "/documents",
+  riderOnly,
+  query({ kind: { type: "enum", values: ["profile_photo", "identity", "licence", "rc"], default: "identity" } }),
+  onboardingFileBody,
+  riderOps.uploadMyDocument
+);
+
+router.get(
+  "/earnings",
+  riderOnly,
+  query({ period: { type: "enum", values: ["today", "week", "month"], default: "today" } }),
+  riderOps.getMyEarnings
+);
+router.get(
+  "/transactions",
+  riderOnly,
+  query({ type: { type: "enum", values: ["all", "earnings", "payouts", "cod"], default: "all" }, ...pagination }),
+  riderOps.listMyTransactions
+);
+router.get("/cod", riderOnly, query(pagination), riderOps.getMyCodSummary);
+router.post(
+  "/cod/deposit",
+  riderOnly,
+  body({
+    amountPaise: { type: "number", integer: true, min: 1, max: 100000000, nullable: true },
+    note: { type: "string", nullable: true, max: 500 },
+  }),
+  riderOps.depositMyCod
+);
+router.get("/bank-account", riderOnly, riderOps.getMyBankAccount);
+router.put(
+  "/bank-account",
+  riderOnly,
+  body({
+    holderName: { type: "string", required: true, min: 1, max: 120 },
+    bankName: { type: "string", required: true, min: 1, max: 120 },
+    accountNumber: { type: "string", nullable: true, ...BANK_ACCOUNT },
+    ifscCode: { type: "string", required: true, uppercase: true, ...IFSC },
+  }),
+  riderOps.updateMyBankAccount
+);
+router.get("/settlements", riderOnly, query(pagination), riderOps.listMySettlements);
+router.post(
+  "/settlements",
+  riderOnly,
+  body({ amountPaise: { type: "number", integer: true, min: 1, max: 100000000, nullable: true } }),
+  riderOps.requestMySettlement
+);
+
+router.get("/support/tickets", riderOnly, query(pagination), riderOps.listMySupportTickets);
+router.post(
+  "/support/tickets",
+  riderOnly,
+  body({
+    category: { type: "enum", values: RIDER_TICKET_CATEGORIES, required: true },
+    reference: { type: "string", nullable: true, max: 160 },
+    message: { type: "string", required: true, min: 3, max: 2000 },
+  }),
+  riderOps.createMySupportTicket
+);
+router.get("/support/tickets/:id", riderOnly, idParam("id"), riderOps.getMySupportTicket);
+router.post(
+  "/support/tickets/:id/replies",
+  riderOnly,
+  idParam("id"),
+  body({ message: { type: "string", required: true, min: 1, max: 2000 } }),
+  riderOps.replyToMySupportTicket
 );
 
 const adminRouter = express.Router();

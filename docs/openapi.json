@@ -5720,9 +5720,20 @@
                     "minLength": 8,
                     "description": "At most 72 bytes."
                   },
-                  "serviceAreaId": {
+                  "onboardingToken": {
                     "type": "string",
-                    "format": "uuid"
+                    "maxLength": 1000
+                  },
+                  "serviceAreaId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "vehicleType": {
                     "type": "string",
@@ -5745,13 +5756,135 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "addressLine": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "city": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pincode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^\\d{6}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "profilePhotoKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "identityDocKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "licenceDocKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rcDocKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bankAccountHolder": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bankAccountNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^\\d{9,18}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ifscCode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^[A-Z]{4}0[A-Z0-9]{6}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bankName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "name",
                   "phone",
-                  "password",
-                  "serviceAreaId",
                   "vehicleType"
                 ]
               }
@@ -5926,6 +6059,322 @@
                   "phone",
                   "businessName"
                 ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/rider/onboarding": {
+      "put": {
+        "operationId": "putAuthRiderOnboarding",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "PUT /api/v1/auth/rider/onboarding",
+        "description": "Access: onboarding token. Resubmits corrected personal, vehicle, document, and bank details after rejection.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "serviceAreaId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "vehicleType": {
+                    "type": "string",
+                    "enum": [
+                      "bicycle",
+                      "motorcycle",
+                      "scooter",
+                      "e_rickshaw",
+                      "on_foot",
+                      "other"
+                    ]
+                  },
+                  "vehicleNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "addressLine": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "city": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pincode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^\\d{6}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "profilePhotoKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "identityDocKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "licenceDocKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rcDocKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bankAccountHolder": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bankAccountNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^\\d{9,18}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ifscCode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^[A-Z]{4}0[A-Z0-9]{6}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bankName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "vehicleType"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/rider/onboarding/session": {
+      "post": {
+        "operationId": "postAuthRiderOnboardingSession",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "POST /api/v1/auth/rider/onboarding/session",
+        "description": "Access: onboarding token. Claims `{accessToken, refreshToken}` once a delivery partner onboarding application is approved.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/rider/onboarding/status": {
+      "get": {
+        "operationId": "getAuthRiderOnboardingStatus",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "GET /api/v1/auth/rider/onboarding/status",
+        "description": "Access: onboarding token. Live delivery partner approval/rejection status and application details for waiting screens.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/rider/onboarding/uploads": {
+      "post": {
+        "operationId": "postAuthRiderOnboardingUploads",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "POST /api/v1/auth/rider/onboarding/uploads",
+        "description": "Access: onboarding token. Raw image/PDF upload (`?kind=profile_photo|identity|licence|rc`) during delivery partner registration/resubmission.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "profile_photo",
+                "identity",
+                "licence",
+                "rc"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image file as the raw body, at most IMAGE_MAX_BYTES (default 5 MB). The type is checked from the file's content.",
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/jpeg"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/png"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/webp"
+              }
+            },
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "application/pdf"
               }
             }
           }
@@ -6987,7 +7436,7 @@
           "Rider"
         ],
         "summary": "GET /api/v1/delivery/assigned",
-        "description": "Lists tasks assigned to the signed-in rider. See Delivery and dispatch for filters and actions.\n\nRoles: delivery_partner.",
+        "description": "Lists tasks assigned to the signed-in rider (`?status&statusGroup&period&search&page&pageSize`). See Delivery and dispatch for filters and actions.\n\nRoles: delivery_partner.",
         "x-roles": [
           "delivery_partner"
         ],
@@ -7013,6 +7462,42 @@
                 "failed",
                 "cancelled"
               ]
+            }
+          },
+          {
+            "name": "statusGroup",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "completed",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "today",
+                "week",
+                "month"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
             }
           },
           {
@@ -7093,6 +7578,352 @@
         }
       }
     },
+    "/api/v1/delivery/bank-account": {
+      "get": {
+        "operationId": "getDeliveryBankAccount",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/bank-account",
+        "description": "Returns rider payout bank account details and verification status.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putDeliveryBankAccount",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "PUT /api/v1/delivery/bank-account",
+        "description": "`{holderName, bankName, accountNumber?, ifscCode}`. Saves and verifies rider payout bank details.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "holderName": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "bankName": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "accountNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^\\d{9,18}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ifscCode": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[A-Z]{4}0[A-Z0-9]{6}$"
+                  }
+                },
+                "required": [
+                  "holderName",
+                  "bankName",
+                  "ifscCode"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/cod": {
+      "get": {
+        "operationId": "getDeliveryCod",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/cod",
+        "description": "Returns COD cash collected, deposited, pending balance, and deposit history (`?page&pageSize`).\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/cod/deposit": {
+      "post": {
+        "operationId": "postDeliveryCodDeposit",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "POST /api/v1/delivery/cod/deposit",
+        "description": "`{amountPaise?, note?}`. Records a COD cash deposit against pending collected COD balance.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "amountPaise": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/documents": {
+      "get": {
+        "operationId": "getDeliveryDocuments",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/documents",
+        "description": "Lists rider verification document keys/URLs (`profilePhoto`, `identity`, `licence`, `rc`) and verification status.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postDeliveryDocuments",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "POST /api/v1/delivery/documents",
+        "description": "Raw image/PDF upload (`?kind=profile_photo|identity|licence|rc`) updating a rider document.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "profile_photo",
+                "identity",
+                "licence",
+                "rc"
+              ],
+              "default": "identity"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image file as the raw body, at most IMAGE_MAX_BYTES (default 5 MB). The type is checked from the file's content.",
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/jpeg"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/png"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/webp"
+              }
+            },
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "application/pdf"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/earnings": {
+      "get": {
+        "operationId": "getDeliveryEarnings",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/earnings",
+        "description": "Returns period delivery earnings breakdown, wallet available balance, and COD totals (`?period=today|week|month`).\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "today",
+                "week",
+                "month"
+              ],
+              "default": "today"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/delivery/health": {
       "get": {
         "operationId": "getDeliveryHealth",
@@ -7101,6 +7932,498 @@
         ],
         "summary": "GET /api/v1/delivery/health",
         "description": "Public. Delivery module is up.",
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/performance": {
+      "get": {
+        "operationId": "getDeliveryPerformance",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/performance",
+        "description": "Returns rider delivery stats (`deliveriesCompleted`, `deltaPercent`, `completionRate`, `onTimeRate`, `onlineHours`, `rating`, `weeklyActivity`) for `?period=today|week|month`.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "today",
+                "week",
+                "month"
+              ],
+              "default": "month"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/profile": {
+      "patch": {
+        "operationId": "patchDeliveryProfile",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "PATCH /api/v1/delivery/profile",
+        "description": "`{name?, email?, addressLine?, city?, pincode?, profilePhotoKey?}`. Updates rider account & residential details.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 180,
+                        "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "addressLine": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "city": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pincode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^\\d{6}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "profilePhotoKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "minProperties": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/settlements": {
+      "get": {
+        "operationId": "getDeliverySettlements",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/settlements",
+        "description": "Lists rider payout settlements and available balance (`?page&pageSize`).\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postDeliverySettlements",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "POST /api/v1/delivery/settlements",
+        "description": "`{amountPaise?}`. Requests a payout settlement from available earnings balance.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "amountPaise": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/support/tickets": {
+      "get": {
+        "operationId": "getDeliverySupportTickets",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/support/tickets",
+        "description": "Lists rider support tickets (`?page&pageSize`).\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postDeliverySupportTickets",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "POST /api/v1/delivery/support/tickets",
+        "description": "`{category, reference?, message}`. Submits a new rider support ticket.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "Payment",
+                      "Order delivery",
+                      "Account",
+                      "Documents",
+                      "Other"
+                    ]
+                  },
+                  "reference": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 160
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "message": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "minLength": 3
+                  }
+                },
+                "required": [
+                  "category",
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/support/tickets/{id}": {
+      "get": {
+        "operationId": "getDeliverySupportTicketsById",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/support/tickets/:id",
+        "description": "Returns a rider support ticket with conversation replies.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/support/tickets/{id}/replies": {
+      "post": {
+        "operationId": "postDeliverySupportTicketsByIdReplies",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "POST /api/v1/delivery/support/tickets/:id/replies",
+        "description": "`{message}`. Posts a reply on an existing rider support ticket.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/tasks/{id}": {
+      "get": {
+        "operationId": "getDeliveryTasksById",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/tasks/:id",
+        "description": "Returns full detail of one delivery task assigned to the signed-in rider.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "2XX": {
             "$ref": "#/components/responses/Success"
@@ -7399,6 +8722,179 @@
                 "required": [
                   "pickupCode"
                 ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/transactions": {
+      "get": {
+        "operationId": "getDeliveryTransactions",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/transactions",
+        "description": "Lists rider ledger transactions (`?type=all|earnings|payouts|cod&page&pageSize`).\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "earnings",
+                "payouts",
+                "cod"
+              ],
+              "default": "all"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/delivery/vehicle": {
+      "get": {
+        "operationId": "getDeliveryVehicle",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "GET /api/v1/delivery/vehicle",
+        "description": "Returns rider vehicle type, registration number, model, color, and service area.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchDeliveryVehicle",
+        "tags": [
+          "Rider"
+        ],
+        "summary": "PATCH /api/v1/delivery/vehicle",
+        "description": "`{vehicleType?, vehicleNumber?, vehicleModel?, vehicleColor?}`. Updates active rider vehicle details.\n\nRoles: delivery_partner.",
+        "x-roles": [
+          "delivery_partner"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "vehicleType": {
+                    "type": "string",
+                    "enum": [
+                      "bicycle",
+                      "motorcycle",
+                      "scooter",
+                      "e_rickshaw",
+                      "on_foot",
+                      "other"
+                    ]
+                  },
+                  "vehicleNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "vehicleModel": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "vehicleColor": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "minProperties": 1
               }
             }
           }
