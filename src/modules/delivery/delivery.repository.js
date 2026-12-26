@@ -488,6 +488,17 @@ async function markDelivered(taskId, actorId, proofMethod, db) {
     `,
     [taskId, proofMethod]
   );
+  // D-034: the rider collects the cash at the door, so a COD checkout is paid on delivery.
+  // Handing that cash over and reconciling it stays with D-017.
+  await db.query(
+    `
+      UPDATE checkouts ck SET payment_status = 'paid', updated_at = NOW()
+      FROM delivery_tasks dt
+      WHERE dt.id = $1 AND ck.id = dt.checkout_id
+        AND ck.payment_method = 'cod' AND ck.payment_status = 'pending';
+    `,
+    [taskId]
+  );
 }
 
 /** The customer's view of a checkout's delivery. */

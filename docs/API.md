@@ -166,7 +166,7 @@ switched on) and `expectedTotalPaise` (409 `PRICE_CHANGED`, with the new `totalP
 `fields`), saves the address and each line's name, price and quantity, holds counted stock
 for every tracked line (`reservation` movement), and empties the cart. If any stock cannot be
 held, nothing is saved (409 `INSUFFICIENT_STOCK`). New orders are `pending_confirmation`.
-Payment status starts `pending`; collecting payment comes later (D-017, D-019).
+Payment status starts `pending`. A cash-on-delivery checkout becomes `paid` when the rider completes the delivery (D-034); cash handover and reconciliation are D-017, online payment is D-019.
 
 **Ordering is off until the business values are set** (`.env`):
 

@@ -393,6 +393,7 @@ test("dispatch, pickup and delivery with the delivery code", async (t) => {
     const mine = (await asha("GET", `/customer/orders/${checkout.id}`)).body.data;
     assert.equal(mine.delivery.status, "delivered");
     assert.equal(mine.delivery.otp, null, "the code is hidden once delivered");
+    assert.equal(mine.paymentStatus, "paid", "cash on delivery is paid once delivered (D-034)");
     const terminalReport = await rider("POST", `/delivery/tasks/${task.id}/exceptions`, {
       clientReportId: randomUUID(), reason: "customer_unreachable",
     });
