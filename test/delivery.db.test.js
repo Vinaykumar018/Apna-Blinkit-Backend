@@ -78,9 +78,10 @@ before(async () => {
   );
   await client.query("INSERT INTO store_service_zones (store_id, zone_id) VALUES ($1, $2)", [ids.store, zoneId]);
   // Open all day, every day, so the test does not depend on the clock.
+  // 24:00 is the end of the day; 23:59 would leave the shop closed in the last minute.
   for (let day = 0; day < 7; day++) {
     await client.query(
-      "INSERT INTO store_hours (store_id, day_of_week, opens_at, closes_at) VALUES ($1, $2, '00:00', '23:59')",
+      "INSERT INTO store_hours (store_id, day_of_week, opens_at, closes_at) VALUES ($1, $2, '00:00', '24:00')",
       [ids.store, day]
     );
   }

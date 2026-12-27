@@ -54,9 +54,10 @@ before(async () => {
     );
     await client.query("INSERT INTO store_service_zones (store_id, zone_id) VALUES ($1, $2)", [id, zoneId]);
     // Open all day, every day, so "open now" does not depend on when the test runs.
+    // 24:00 is the end of the day; 23:59 would leave the shop closed in the last minute.
     await client.query(
       `INSERT INTO store_hours (store_id, day_of_week, opens_at, closes_at)
-       SELECT $1, d, '00:00', '23:59:59' FROM generate_series(0, 6) d`,
+       SELECT $1, d, '00:00', '24:00' FROM generate_series(0, 6) d`,
       [id]
     );
     return id;
