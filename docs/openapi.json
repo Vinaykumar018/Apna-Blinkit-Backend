@@ -8983,7 +8983,7 @@
           "Rider"
         ],
         "summary": "GET /api/v1/delivery/performance",
-        "description": "Returns rider delivery stats (`deliveriesCompleted`, `deltaPercent`, `completionRate`, `onTimeRate`, `onlineHours`, `rating`, `weeklyActivity`) for `?period=today|week|month`.\n\nRoles: delivery_partner.",
+        "description": "Returns rider delivery stats (`deliveriesCompleted`, `deltaPercent`, `completionRate`, `onTimeRate`, `onlineHours`, `rating`, `weeklyActivity`) for `?period=today|week|month`. `onlineHours` is time spent on accepted deliveries. `rating` is `null` until customer ratings exist.\n\nRoles: delivery_partner.",
         "x-roles": [
           "delivery_partner"
         ],

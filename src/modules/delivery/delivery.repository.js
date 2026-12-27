@@ -680,7 +680,8 @@ async function getRiderPerformance(riderId, period = "month") {
     deliveriesCompleted: completed,
     deltaPercent,
     onlineHours,
-    rating: 4.8,
+    // No customer ratings exist yet; never show riders a made-up score.
+    rating: null,
     completionRate,
     onTimeRate,
     weeklyActivity,

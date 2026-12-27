@@ -308,7 +308,7 @@ amount for reconciliation, without creating a cash handover, settlement, or refu
 | PATCH | `/delivery/availability` | `{isOnline}`. |
 | GET | `/delivery/assigned` | Lists tasks assigned to the signed-in rider (`?status&statusGroup&period&search&page&pageSize`). See Delivery and dispatch for filters and actions. |
 | GET | `/delivery/tasks/:id` | Returns full detail of one delivery task assigned to the signed-in rider. |
-| GET | `/delivery/performance` | Returns rider delivery stats (`deliveriesCompleted`, `deltaPercent`, `completionRate`, `onTimeRate`, `onlineHours`, `rating`, `weeklyActivity`) for `?period=today\|week\|month`. |
+| GET | `/delivery/performance` | Returns rider delivery stats (`deliveriesCompleted`, `deltaPercent`, `completionRate`, `onTimeRate`, `onlineHours`, `rating`, `weeklyActivity`) for `?period=today\|week\|month`. `onlineHours` is time spent on accepted deliveries. `rating` is `null` until customer ratings exist. |
 | PATCH | `/delivery/profile` | `{name?, email?, addressLine?, city?, pincode?, profilePhotoKey?}`. Updates rider account & residential details. |
 | GET | `/delivery/vehicle` | Returns rider vehicle type, registration number, model, color, and service area. |
 | PATCH | `/delivery/vehicle` | `{vehicleType?, vehicleNumber?, vehicleModel?, vehicleColor?}`. Updates active rider vehicle details. |
