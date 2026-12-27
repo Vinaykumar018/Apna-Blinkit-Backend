@@ -75,6 +75,11 @@ const env = {
     assignmentTimeoutMinutes: optionalInt(process.env.DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES) ?? 5,
     // Pilot safety limit until rider capacity is proven in operations.
     maxActiveTasksPerRider: optionalInt(process.env.MAX_ACTIVE_DELIVERIES_PER_RIDER) ?? 1,
+    // D-035: assign packed orders to the longest-idle free rider. Off unless set to "true".
+    autoDispatch: process.env.AUTO_DISPATCH === "true",
+    autoDispatchIntervalSeconds: optionalInt(process.env.AUTO_DISPATCH_INTERVAL_SECONDS) ?? 30,
+    // A rider counts as reachable for automatic dispatch if their app called the server this recently.
+    riderSeenMinutes: optionalInt(process.env.RIDER_SEEN_MINUTES) ?? 3,
   },
   push: {
     provider: process.env.PUSH_PROVIDER || "disabled",
@@ -151,6 +156,14 @@ function getEnvProblems({ forSeeder = false } = {}) {
   if (!Number.isInteger(env.delivery.assignmentTimeoutMinutes) || env.delivery.assignmentTimeoutMinutes < 1 ||
       env.delivery.assignmentTimeoutMinutes > 1440) {
     problems.push("DELIVERY_ASSIGNMENT_TIMEOUT_MINUTES must be a whole number from 1 to 1440.");
+  }
+  if (!Number.isInteger(env.delivery.autoDispatchIntervalSeconds) || env.delivery.autoDispatchIntervalSeconds < 5 ||
+      env.delivery.autoDispatchIntervalSeconds > 600) {
+    problems.push("AUTO_DISPATCH_INTERVAL_SECONDS must be a whole number from 5 to 600.");
+  }
+  if (!Number.isInteger(env.delivery.riderSeenMinutes) || env.delivery.riderSeenMinutes < 1 ||
+      env.delivery.riderSeenMinutes > 60) {
+    problems.push("RIDER_SEEN_MINUTES must be a whole number from 1 to 60.");
   }
   if (!Number.isInteger(env.delivery.maxActiveTasksPerRider) || env.delivery.maxActiveTasksPerRider < 1 ||
       env.delivery.maxActiveTasksPerRider > 50) {

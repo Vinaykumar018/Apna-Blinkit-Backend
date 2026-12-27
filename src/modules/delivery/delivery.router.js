@@ -5,11 +5,12 @@ const riderOps = require("../rider/riderOps.controller");
 const { VEHICLE_TYPES } = require("../rider/rider.router");
 const { validateAvailability } = require("./delivery.validation");
 const { requireRoles } = require("../../middlewares/auth.middleware");
+const { markRiderSeen } = require("../rider/riderSeen.middleware");
 const { IFSC, BANK_ACCOUNT, onboardingFileBody } = require("../../middlewares/onboarding.middleware");
 const { body, query, idParam, pagination } = require("../../utils/schema");
 
 const RIDER_TICKET_CATEGORIES = ["Payment", "Order delivery", "Account", "Documents", "Other"];
-const riderOnly = requireRoles("delivery_partner");
+const riderOnly = [...requireRoles("delivery_partner"), markRiderSeen];
 
 const TASK_STATUSES = [
   "unassigned",
@@ -30,7 +31,7 @@ const router = express.Router();
 router.get("/health", controller.health);
 router.get(
   "/assigned",
-  requireRoles("delivery_partner"),
+  riderOnly,
   query({
     status: { type: "enum", values: TASK_STATUSES },
     statusGroup: { type: "enum", values: ["active", "completed", "cancelled"] },
@@ -42,7 +43,7 @@ router.get(
 );
 router.get(
   "/performance",
-  requireRoles("delivery_partner"),
+  riderOnly,
   query({
     period: { type: "enum", values: ["today", "week", "month"], default: "month" },
   }),
@@ -50,32 +51,32 @@ router.get(
 );
 router.get(
   "/tasks/:id",
-  requireRoles("delivery_partner"),
+  riderOnly,
   idParam("id"),
   controller.getMyTaskById
 );
 router.patch(
   "/availability",
-  requireRoles("delivery_partner"),
+  riderOnly,
   validateAvailability,
   riderController.setOnline
 );
 router.post(
   "/tasks/:id/accept",
-  requireRoles("delivery_partner"),
+  riderOnly,
   idParam("id"),
   controller.accept
 );
 router.post(
   "/tasks/:id/reject",
-  requireRoles("delivery_partner"),
+  riderOnly,
   idParam("id"),
   body({ reason: { type: "string", required: true, min: 3, max: 500 } }),
   controller.reject
 );
 router.post(
   "/tasks/:id/stops/:stopId/pickup",
-  requireRoles("delivery_partner"),
+  riderOnly,
   idParam("id"),
   idParam("stopId"),
   body({ pickupCode: { type: "string", required: true, min: 6, max: 6, pattern: /^\d{6}$/ } }),
@@ -83,14 +84,14 @@ router.post(
 );
 router.post(
   "/tasks/:id/deliver",
-  requireRoles("delivery_partner"),
+  riderOnly,
   idParam("id"),
   body({ otp: { type: "string", required: true, min: 4, max: 6 } }),
   controller.deliver
 );
 router.post(
   "/tasks/:id/exceptions",
-  requireRoles("delivery_partner"),
+  riderOnly,
   idParam("id"),
   body({
     clientReportId: { type: "uuid", required: true },

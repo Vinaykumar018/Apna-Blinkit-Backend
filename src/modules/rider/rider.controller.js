@@ -28,7 +28,16 @@ async function list(req, res) {
 
 async function getById(req, res) {
   const rider = await getRiderOr404(req.params.id);
-  return sendSuccess(res, { message: "Delivery partner fetched", data: rider });
+  // Onboarding documents, as links staff can open to check them.
+  const documents = [
+    { kind: "profile_photo", key: rider.profilePhotoKey },
+    { kind: "identity", key: rider.identityDocKey },
+    { kind: "licence", key: rider.licenceDocKey },
+    { kind: "rc", key: rider.rcDocKey },
+  ]
+    .filter((doc) => doc.key)
+    .map((doc) => ({ ...doc, url: storage.publicUrl(doc.key) }));
+  return sendSuccess(res, { message: "Delivery partner fetched", data: { ...rider, documents } });
 }
 
 async function update(req, res) {

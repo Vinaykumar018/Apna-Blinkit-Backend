@@ -9,6 +9,7 @@ const otpService = require("./otp.service");
 const repo = require("./delivery.repository");
 const exceptions = require("./delivery-exception.repository");
 const notifications = require("../notification/notification.repository");
+const logger = require("../../utils/logger");
 
 const EXCEPTION_TASK_STATUSES = ["accepted", "picking_up", "out_for_delivery"];
 
@@ -109,10 +110,14 @@ async function requireRiderCapacity(riderId, taskId, db) {
   }
 }
 
-async function assign(taskId, riderId, actorId, reason) {
+async function assign(taskId, riderId, actorId, reason, { onlyIfUnassigned = false } = {}) {
   return withTransaction(async (db) => {
     const before = await repo.findTask(taskId, db, { lock: true });
     if (!before) throw new ApiError(404, "Delivery task not found");
+    // Automatic dispatch never overrides a rider someone else assigned in the meantime.
+    if (onlyIfUnassigned && before.status !== "unassigned") {
+      throw new ApiError(409, "This delivery task already has a rider", [], "CONFLICT");
+    }
     await repo.lockCheckoutOrders(before.checkoutId, db);
     const current = await repo.findTask(taskId, db);
     if (!["unassigned", "assigned"].includes(before.status)) {
@@ -305,7 +310,49 @@ async function deliver(taskId, riderId, otp) {
   return outcome.task;
 }
 
+const AUTO_BATCH = 20;
+const AUTO_ASSIGN_REASON = "Automatic: longest-idle free rider (D-035)";
+
+/**
+ * One automatic-dispatch pass (D-035), when AUTO_DISPATCH is on.
+ * 1. Assignments not accepted within the timeout go back to the queue; that rider is skipped next time.
+ * 2. Each packed, unassigned task goes to the longest-idle free rider whose app was seen recently.
+ * Every step reuses the manual checks, so a task or rider that changed meanwhile is simply skipped.
+ */
+async function autoDispatch() {
+  if (!env.delivery.autoDispatch) return { recovered: 0, assigned: 0 };
+  const { assignmentTimeoutMinutes, riderSeenMinutes, maxActiveTasksPerRider } = env.delivery;
+  let recovered = 0;
+  let assigned = 0;
+
+  for (const taskId of await repo.listStaleAssignmentIds(assignmentTimeoutMinutes, AUTO_BATCH)) {
+    try {
+      await recoverAssignment(taskId, null, `Not accepted within ${assignmentTimeoutMinutes} minutes; offering it to the next rider`);
+      recovered += 1;
+      logger.info("delivery.auto_recovered", { taskId });
+    } catch (error) {
+      logger.info("delivery.auto_recover_skipped", { taskId, errorCode: error.code });
+    }
+  }
+
+  for (const taskId of await repo.listDispatchableTaskIds(AUTO_BATCH)) {
+    const riderId = await repo.pickLongestIdleRider(taskId, {
+      seenMinutes: riderSeenMinutes,
+      maxActive: maxActiveTasksPerRider,
+    });
+    if (!riderId) continue;
+    try {
+      await assign(taskId, riderId, null, AUTO_ASSIGN_REASON, { onlyIfUnassigned: true });
+      assigned += 1;
+      logger.info("delivery.auto_assigned", { taskId, riderId });
+    } catch (error) {
+      logger.info("delivery.auto_assign_skipped", { taskId, riderId, errorCode: error.code });
+    }
+  }
+  return { recovered, assigned };
+}
+
 module.exports = {
   assign, accept, reject, pickup, deliver, reportException, resumeException,
-  listRecoverableAssignments, recoverAssignment,
+  listRecoverableAssignments, recoverAssignment, autoDispatch,
 };
