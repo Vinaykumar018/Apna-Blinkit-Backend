@@ -55,6 +55,17 @@ async function getMine(req, res) {
   return sendSuccess(res, { message: "Order fetched", data: await checkoutDetail(checkout.id) });
 }
 
+async function cancelMine(req, res) {
+  const order = await service.cancel(req.params.id, {
+    actorId: req.user.id,
+    customerId: req.user.id,
+    reason: req.body.reason,
+    allowedStatuses: service.CANCELLABLE,
+    auditAction: "order.customer.cancel",
+  });
+  return sendSuccess(res, { message: "Order cancelled", data: order });
+}
+
 // ---------------------------------------------------------------- admin
 
 async function list(req, res) {
@@ -162,6 +173,7 @@ module.exports = {
   place,
   listMine,
   getMine,
+  cancelMine,
   list,
   getById,
   cancel,

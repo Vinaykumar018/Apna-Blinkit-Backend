@@ -7429,6 +7429,64 @@
         }
       }
     },
+    "/api/v1/customer/orders/{id}/cancel": {
+      "post": {
+        "operationId": "postCustomerOrdersByIdCancel",
+        "tags": [
+          "Customer"
+        ],
+        "summary": "POST /api/v1/customer/orders/:id/cancel",
+        "description": "`{reason}` (3–500 characters). Cancels one of the customer's own store orders before pickup, returning held stock, cancelling its stop, and recalculating checkout totals. 409 once picked up or completed.\n\nRoles: customer.",
+        "x-roles": [
+          "customer"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 3
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "$ref": "#/components/responses/Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/delivery/assigned": {
       "get": {
         "operationId": "getDeliveryAssigned",

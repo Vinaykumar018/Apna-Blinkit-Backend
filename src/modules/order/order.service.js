@@ -125,6 +125,7 @@ async function cancel(orderId, {
   actorId,
   reason,
   vendorId = null,
+  customerId = null,
   allowedStatuses = CANCELLABLE,
   auditAction = "order.cancel",
   expiryMinutes = null,
@@ -133,7 +134,9 @@ async function cancel(orderId, {
     // Dispatch and pickup also take the task lock before changing its orders.
     const task = await deliveryRepository.lockTaskForOrder(orderId, db);
     const before = await repo.findOrder(orderId, db, { lock: true });
-    if (!before || (vendorId && before.vendorId !== vendorId)) throw new ApiError(404, "Order not found");
+    if (!before || (vendorId && before.vendorId !== vendorId) || (customerId && before.customerId !== customerId)) {
+      throw new ApiError(404, "Order not found");
+    }
     if (expiryMinutes !== null && !(await repo.hasExpired(orderId, expiryMinutes, db))) return null;
     if (!allowedStatuses.includes(before.status)) {
       throw new ApiError(409, `An order that is ${before.status.replaceAll("_", " ")} cannot be cancelled`, [], "CONFLICT");

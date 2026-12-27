@@ -27,6 +27,12 @@ checkoutRouter.post(
 const customerRouter = express.Router();
 customerRouter.get("/", query({ ...pagination }), controller.listMine);
 customerRouter.get("/:id", idParam("id"), controller.getMine);
+customerRouter.post(
+  "/:id/cancel",
+  idParam("id"),
+  body({ reason: { type: "string", required: true, min: 3, max: 500 } }),
+  controller.cancelMine
+);
 
 // Admin: /api/v1/admin/orders (store orders).
 const adminRouter = express.Router();

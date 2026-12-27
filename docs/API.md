@@ -148,6 +148,7 @@ payment, one delivery fee, one rider) with **one order per shop**.
 | POST | `/customer/checkout` | `{addressId, paymentMethod, expectedTotalPaise, idempotencyKey}`. Places the order. 201 with the checkout, its address copy, totals and `orders` (each with `items`). The same `idempotencyKey` again returns the same checkout with 200, so a double tap or retry never orders twice. |
 | GET | `/customer/orders` | Own checkouts, newest first, each with current totals and a short `orders` list. |
 | GET | `/customer/orders/:id` | Own checkout with the original quote, current totals, store orders and items, and `delivery: {status, riderName, deliveredAt, otp}`. Give the code to the rider at the door. It is `null` after delivery or cancellation. Someone else's checkout is 404. |
+| POST | `/customer/orders/:id/cancel` | `{reason}` (3–500 characters). Cancels one of the customer's own store orders before pickup, returning held stock, cancelling its stop, and recalculating checkout totals. 409 once picked up or completed. |
 
 The original `itemsTotalPaise`, `deliveryFeePaise`, and `totalPaise` preserve the accepted quote.
 Use `currentItemsTotalPaise`, `currentDeliveryFeePaise`, and `currentTotalPaise` for the current basket and COD amount.
